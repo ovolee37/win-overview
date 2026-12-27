@@ -1,0 +1,32 @@
+# Ein Tag wie v0.1.0 baut das Paket und legt einen Release-Entwurf an. Veröffentlicht wird er von Hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, Cargo.toml $version" }
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package
+        run: |
+          $name = "win-overview-$env:GITHUB_REF_NAME-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/win-overview.exe, install.ps1, README.md, README.de.md, LICENSE, THIRD-PARTY-LICENSES.txt $name
+          Compress-Archive $name "$name.zip"
+          "$((Get-FileHash "$name.zip").Hash.ToLower())  $name.zip" | Set-Content "$name.zip.sha256"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME --draft --title $env:GITHUB_REF_NAME --notes-file CHANGELOG.md (Get-ChildItem win-overview-*.zip*).FullName

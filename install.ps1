@@ -2,7 +2,9 @@
 # Nach jedem "cargo build --release" erneut ausführen. Deinstallieren: install.ps1 -Uninstall
 param([switch]$Uninstall, [string]$User = "$env:USERDOMAIN\$env:USERNAME", [string]$Log)
 $ErrorActionPreference = 'Stop'
-$source = Join-Path $PSScriptRoot 'target\release\win-overview.exe'
+# Im heruntergeladenen Paket liegt das Programm daneben, sonst wurde es selbst gebaut.
+$source = Join-Path $PSScriptRoot 'win-overview.exe'
+if (-not (Test-Path $source)) { $source = Join-Path $PSScriptRoot 'target\release\win-overview.exe' }
 $dir = Join-Path $env:ProgramFiles 'win-overview'
 $exe = Join-Path $dir 'win-overview.exe'
 
@@ -16,6 +18,7 @@ if (-not $admin) {
 }
 
 try {
+    if (-not $Uninstall -and -not (Test-Path $source)) { throw 'win-overview.exe fehlt. Zuerst bauen: cargo build --release' }
     # Laufende Instanz beenden und kurz warten
     Get-Process win-overview -ErrorAction SilentlyContinue | ForEach-Object {
         $file = if (Test-Path $exe) { $exe } else { $source }
@@ -28,6 +31,7 @@ try {
     } else {
         New-Item -ItemType Directory -Force $dir | Out-Null
         Copy-Item $source $exe -Force
+        Unblock-File $exe # sonst kann Windows den Start der heruntergeladenen Datei anhalten
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
         Register-ScheduledTask -TaskName win-overview -Force -Settings $settings `

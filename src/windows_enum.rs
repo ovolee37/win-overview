@@ -187,23 +187,23 @@ impl IconLoader {
     pub fn load(&self, h: HWND, exe: &str) -> Option<Icon> {
         unsafe {
             if class_name(h) == "ApplicationFrameWindow" {
-                if let Ok(i) = self.from_app_id(h) {
+                if let Ok(i) = self.app_icon(h) {
                     return Some(i);
                 }
             }
-            if let Some(i) = window_icon(h).and_then(|i| self.from_hicon(i).ok()) {
+            if let Some(i) = window_icon(h).and_then(|i| self.hicon_pixels(i).ok()) {
                 return Some(i);
             }
-            self.from_shell(&HSTRING::from(exe)).ok()
+            self.shell_icon(&HSTRING::from(exe)).ok()
         }
     }
 
-    unsafe fn from_app_id(&self, h: HWND) -> Result<Icon> {
+    unsafe fn app_icon(&self, h: HWND) -> Result<Icon> {
         let id = app_id(h).ok_or(E_FAIL)?;
-        self.from_shell(&HSTRING::from(format!("shell:AppsFolder\\{id}")))
+        self.shell_icon(&HSTRING::from(format!("shell:AppsFolder\\{id}")))
     }
 
-    unsafe fn from_shell(&self, path: &HSTRING) -> Result<Icon> {
+    unsafe fn shell_icon(&self, path: &HSTRING) -> Result<Icon> {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(path, None)?;
         let bmp = item.GetImage(SIZE { cx: 96, cy: 96 }, SIIGBF_ICONONLY)?;
         let r = self.wic.CreateBitmapFromHBITMAP(bmp, HPALETTE::default(), WICBitmapUsePremultipliedAlpha);
@@ -211,7 +211,7 @@ impl IconLoader {
         self.pixels(&r?.cast()?)
     }
 
-    unsafe fn from_hicon(&self, i: HICON) -> Result<Icon> {
+    unsafe fn hicon_pixels(&self, i: HICON) -> Result<Icon> {
         self.pixels(&self.wic.CreateBitmapFromHICON(i)?.cast()?)
     }
 

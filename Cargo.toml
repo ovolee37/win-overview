@@ -2,7 +2,10 @@
 name = "win-overview"
 version = "0.1.0"
 edition = "2021"
-description = "Schnelle Fensterübersicht für Windows 11 nach dem Vorbild von KDE Plasma"
+description = "Fast window overview for Windows 11, inspired by KDE Plasma"
+license = "MIT"
+readme = "README.md"
+publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

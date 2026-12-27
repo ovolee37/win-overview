@@ -1059,13 +1059,11 @@ impl Overlay {
             let l = g.layout(text, font, 14.0 * s, false, pill.w - 60.0 * s, pill.h)?;
             rt.DrawTextLayout(Vector2 { X: pill.x + 44.0 * s, Y: pill.y }, &l, paint(WHITE, alpha), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
-        if index == self.active {
-            if self.tiles.iter().all(|t| t.cell.is_none()) {
-                let msg = if self.search.is_empty() { "Keine offenen Fenster" } else { "Keine Treffer" };
-                let l = g.layout(msg, font, 22.0 * s, false, area.w, area.h)?;
-                l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-                rt.DrawTextLayout(Vector2 { X: area.x, Y: area.y }, &l, paint(WHITE, 0.7), D2D1_DRAW_TEXT_OPTIONS_NONE);
-            }
+        if index == self.active && self.tiles.iter().all(|t| t.cell.is_none()) {
+            let msg = if self.search.is_empty() { "Keine offenen Fenster" } else { "Keine Treffer" };
+            let l = g.layout(msg, font, 22.0 * s, false, area.w, area.h)?;
+            l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            rt.DrawTextLayout(Vector2 { X: area.x, Y: area.y }, &l, paint(WHITE, 0.7), D2D1_DRAW_TEXT_OPTIONS_NONE);
         }
         rt.EndDraw(None, None)
     }
