@@ -1,9 +1,9 @@
-//! Globale Tastenkürzel über einen Low-Level-Keyboard-Hook. Er läuft in einem eigenen Thread,
-//! damit das Zeichnen des Overlays nie die Tastatureingabe des Systems verzögert.
+//! Global shortcuts through a low-level keyboard hook. It runs in its own thread so that drawing
+//! the overlay never delays the system's keyboard input.
 //!
-//! Windows ruft den zuletzt installierten Hook zuerst auf. Andere Programme (etwa die Leiste von
-//! WinRust) melden ihren Hook zwischendurch neu an und bekämen Win+Tab dann vor uns. Deshalb
-//! stellt sich unserer bei jedem Druck auf eine Zusatztaste und jede Sekunde wieder nach vorn.
+//! Windows calls the most recently installed hook first. Other programs (such as the WinRust bar)
+//! reinstall their hook from time to time and would then get Win+Tab before us. So ours moves
+//! back to the front on every press of a modifier key and once a second.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::channel;
@@ -16,7 +16,7 @@ use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, Se
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Kennzeichnet von uns selbst erzeugte Eingaben.
+/// Marks input that we generated ourselves.
 pub const MAGIC: usize = 0x574F_5657;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,21 +42,21 @@ impl Hotkey {
                 p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphanumeric() => p.as_bytes()[0] as u16,
                 p => match p.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
                     Some(n @ 1..=24) => VK_F1.0 + n - 1,
-                    _ => return Err(format!("Unbekannte Taste \"{p}\" im Kürzel \"{s}\"")),
+                    _ => return Err(format!("Unknown key \"{p}\" in the shortcut \"{s}\"")),
                 },
             };
             if h.vk != 0 {
-                return Err(format!("Mehr als eine Taste im Kürzel \"{s}\""));
+                return Err(format!("More than one key in the shortcut \"{s}\""));
             }
             h.vk = vk;
         }
         if h.vk == 0 || !(h.win || h.ctrl || h.alt) {
-            return Err(format!("Kürzel \"{s}\" braucht Win, Ctrl oder Alt und eine Taste"));
+            return Err(format!("The shortcut \"{s}\" needs Win, Ctrl or Alt and one key"));
         }
         Ok(h)
     }
 
-    /// Kürzel aus der gedrückten Taste und den gehaltenen Zusatztasten. None, wenn nicht erlaubt.
+    /// Shortcut from the pressed key and the modifiers held down. None if it is not allowed.
     fn pressed(vk: u16) -> Option<Hotkey> {
         let h = Hotkey {
             win: down(VK_LWIN) || down(VK_RWIN),
@@ -69,7 +69,7 @@ impl Hotkey {
         key_name(vk).map(|_| h)
     }
 
-    /// Als Zahl, um sie an den anderen Prozess zu schicken
+    /// As a number, to send it to the other process
     fn bits(self) -> isize {
         let flag = |on: bool, bit: u32| (on as isize) << bit;
         self.vk as isize | flag(self.win, 16) | flag(self.ctrl, 17) | flag(self.alt, 18) | flag(self.shift, 19)
@@ -91,7 +91,7 @@ fn key_name(vk: u16) -> Option<String> {
     })
 }
 
-/// Schreibweise der Konfiguration, `parse` liest sie wieder ein.
+/// Notation used in the configuration, `parse` reads it back.
 impl std::fmt::Display for Hotkey {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         for (on, name) in [(self.win, "Win"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")] {
@@ -103,13 +103,13 @@ impl std::fmt::Display for Hotkey {
     }
 }
 
-/// Ergebnis der Aufnahme an das Zielfenster. WPARAM: 0 abgebrochen, 1 ungültig, 2 aufgenommen
-/// (dann steht es in LPARAM, siehe `Hotkey::from_bits`).
+/// Result of the recording, sent to the target window. WPARAM: 0 canceled, 1 invalid, 2 recorded
+/// (LPARAM then holds the shortcut, see `Hotkey::from_bits`).
 pub const WM_RECORDED: u32 = WM_APP + 101;
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
-/// Aufnahme: Der nächste Tastendruck löst nichts aus, sondern wird als Kürzel gemeldet.
-/// Nur so lassen sich auch Kombinationen mit der Windows-Taste aufnehmen.
+/// Recording: the next key press triggers nothing and is reported as a shortcut instead.
+/// This is the only way to record combinations with the Windows key.
 pub fn record(on: bool) {
     RECORDING.store(on, Relaxed);
 }
@@ -127,19 +127,19 @@ fn report_recorded(vk: VIRTUAL_KEY) {
     crate::ipc::post(target, WM_RECORDED, code, key.map_or(0, Hotkey::bits));
 }
 
-/// Bedeutung eines Tastendrucks, steht im WPARAM der Nachricht. 0 heißt öffnen oder schließen.
+/// Meaning of a key press, passed in the message's WPARAM. 0 means open or close.
 pub const NEXT: usize = 1;
 pub const PREVIOUS: usize = 2;
 pub const CONFIRM: usize = 3;
 pub const CANCEL: usize = 4;
 
-/// Ist die Übersicht offen? Dann blättert Tab, solange die Zusatztasten noch gehalten werden.
+/// Is the overview open? Then Tab steps through it while the modifiers are still held.
 static OPEN: AtomicBool = AtomicBool::new(false);
-/// Es wurde schon weitergeblättert, das Loslassen der Zusatztaste bestätigt dann die Auswahl.
+/// The user has already stepped on, so releasing the modifier confirms the selection.
 static CYCLED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_open(on: bool) {
-    // Nur bei einer Änderung, sonst ginge ein schon getanes Weiterblättern verloren.
+    // Only on a change, otherwise a step already made would be lost.
     if OPEN.swap(on, Relaxed) != on {
         CYCLED.store(false, Relaxed);
     }
@@ -152,17 +152,17 @@ pub fn is_open() -> bool {
 static HOTKEYS: RwLock<Vec<Hotkey>> = RwLock::new(Vec::new());
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static MESSAGE: AtomicU32 = AtomicU32::new(0);
-/// Geschluckte Taste und Zeitpunkt ihres letzten Ereignisses, gegen Auslösen durch Tastenwiederholung
+/// Swallowed key and the time of its last event, so that key repeat does not trigger again
 static HELD: AtomicU32 = AtomicU32::new(0);
 static HELD_AT: AtomicU32 = AtomicU32::new(0);
 
-/// Nachricht an den Hook-Thread: Hook neu installieren
+/// Message to the hook thread: reinstall the hook
 const WM_REHOOK: u32 = WM_APP + 100;
 const REHOOK_MS: u32 = 1000;
 
 static BLOCK_ALT_TAB: AtomicBool = AtomicBool::new(false);
 
-/// Schluckt Alt+Tab, sofern es nicht selbst als Kürzel eingestellt ist.
+/// Swallows Alt+Tab unless it is set as a shortcut itself.
 pub fn block_alt_tab(on: bool) {
     BLOCK_ALT_TAB.store(on, Relaxed);
 }
@@ -175,8 +175,8 @@ fn down(vk: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(vk.0 as i32) < 0 }
 }
 
-/// Unbelegte Taste senden: Ohne sie hielte Windows das folgende Loslassen von Win
-/// für einen einzelnen Druck und öffnete das Startmenü.
+/// Send an unassigned key: without it, Windows would take the following release of Win
+/// for a single press and open the Start menu.
 fn mask_win_key() {
     let key = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -195,7 +195,7 @@ fn post(code: usize) {
     }
 }
 
-/// Gibt true zurück, wenn die Taste geschluckt werden soll.
+/// Returns true if the key should be swallowed.
 fn handle(k: &KBDLLHOOKSTRUCT, up: bool) -> bool {
     if k.dwExtraInfo == MAGIC {
         return false;
@@ -206,7 +206,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, up: bool) -> bool {
             HELD.store(0, Relaxed);
             return true;
         }
-        // Nach langer Pause fehlte das Loslassen (z. B. Sperrbildschirm), dann neu bewerten.
+        // After a long pause the release was missed (e.g. lock screen), so evaluate it afresh.
         if k.time.wrapping_sub(HELD_AT.load(Relaxed)) < 1100 {
             HELD_AT.store(k.time, Relaxed);
             return true;
@@ -221,7 +221,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, up: bool) -> bool {
         }
         return false;
     }
-    // Nur beim ersten Druck, nicht bei der Tastenwiederholung
+    // Only on the first press, not on key repeat
     if modifier && !down(vk) {
         unsafe {
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_REHOOK, WPARAM(0), LPARAM(0));
@@ -250,7 +250,7 @@ fn handle(k: &KBDLLHOOKSTRUCT, up: bool) -> bool {
     if hit.is_none() && vk == VK_TAB && down(VK_MENU) && BLOCK_ALT_TAB.load(Relaxed) {
         HELD.store(k.vkCode, Relaxed);
         HELD_AT.store(k.time, Relaxed);
-        // Sonst hielte das Programm davor Alt für einzeln gedrückt und öffnete sein Menü.
+        // Otherwise the program in front would think Alt was pressed alone and open its menu.
         mask_win_key();
         return true;
     }
@@ -276,14 +276,14 @@ unsafe extern "system" fn proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     CallNextHookEx(None, code, wp, lp)
 }
 
-/// Aktiver Hook; beim Verwerfen wird er entfernt und der Thread beendet.
+/// Active hook; dropping it removes the hook and ends the thread.
 pub struct Hook {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Hook {
-    /// Schickt bei jedem Kürzel `message` an `target`.
+    /// Sends `message` to `target` on every shortcut.
     pub fn install(target: HWND, message: u32) -> Result<Hook> {
         TARGET.store(target.0 as isize, Relaxed);
         MESSAGE.store(message, Relaxed);
@@ -299,19 +299,19 @@ impl Hook {
                     return;
                 }
             };
-            // Antwortet der Hook unter Last zu spät, übergeht ihn Windows.
+            // If the hook answers too late under load, Windows skips it.
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             let mut m = MSG::default();
-            // Legt die Nachrichtenschlange an, bevor jemand WM_QUIT schicken kann.
+            // Creates the message queue before anyone can send WM_QUIT.
             let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
             let _ = tx.send(Ok(GetCurrentThreadId()));
             let timer = SetTimer(None, 0, REHOOK_MS, None);
             while GetMessageW(&mut m, None, 0, 0).0 > 0 {
                 if m.message == WM_REHOOK || m.message == WM_TIMER {
-                    // Erst den neuen setzen, dann den alten entfernen, damit keine Taste durchrutscht
+                    // Set the new one first, then remove the old one, so that no key slips through
                     if let Ok(new) = set() {
-                        // Wartet gerade eine Taste auf den alten Hook, wird sie hierbei noch bearbeitet.
-                        // Ohne das ginge sie beim Abmelden an uns vorbei an Windows.
+                        // If a key is waiting for the old hook right now, it is still handled here.
+                        // Otherwise unhooking would let it pass us by and go to Windows.
                         let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
                         let _ = UnhookWindowsHookEx(hook);
                         hook = new;

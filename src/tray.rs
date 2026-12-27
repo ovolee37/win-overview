@@ -1,4 +1,4 @@
-//! Symbol im Infobereich mit Kontextmenü sowie der Autostart-Eintrag.
+//! Icon in the notification area with its context menu, and the autostart entry.
 
 use crate::windows_enum::wide;
 use std::os::windows::process::CommandExt;
@@ -25,7 +25,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Mausereignisse kommen als `message` bei `hwnd` an.
+    /// Mouse events arrive at `hwnd` as `message`.
     pub fn new(hwnd: HWND, message: u32) -> Result<Tray> {
         let mut data = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -36,7 +36,7 @@ impl Tray {
             hIcon: make_icon()?,
             ..Default::default()
         };
-        for (d, s) in data.szTip.iter_mut().zip(wide("Fensterübersicht")) {
+        for (d, s) in data.szTip.iter_mut().zip(wide("Window overview")) {
             *d = s;
         }
         let t = Tray { data };
@@ -44,7 +44,7 @@ impl Tray {
         Ok(t)
     }
 
-    /// Auch nach einem Neustart der Taskleiste aufrufen ("TaskbarCreated").
+    /// Also call this after the taskbar has restarted ("TaskbarCreated").
     pub fn add(&self) {
         unsafe {
             let _ = Shell_NotifyIconW(NIM_ADD, &self.data);
@@ -61,8 +61,8 @@ impl Drop for Tray {
     }
 }
 
-/// Zeigt das Menü am Mauszeiger. Darf keine Anwendungsdaten geliehen halten,
-/// denn währenddessen verarbeitet Windows weiter Nachrichten.
+/// Shows the menu at the mouse pointer. Must not hold a borrow of application data, because
+/// Windows keeps processing messages in the meantime.
 pub fn menu(hwnd: HWND) -> Option<MenuItem> {
     use MenuItem::*;
     unsafe {
@@ -73,15 +73,15 @@ pub fn menu(hwnd: HWND) -> Option<MenuItem> {
         let line = || {
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         };
-        item(Show, w!("Übersicht anzeigen"), MF_STRING);
+        item(Show, w!("Show overview"), MF_STRING);
         line();
-        item(Settings, w!("Einstellungen"), MF_STRING);
-        item(Autostart, w!("Mit Windows starten"), if autostart() { MF_CHECKED } else { MF_UNCHECKED });
+        item(Settings, w!("Settings"), MF_STRING);
+        item(Autostart, w!("Start with Windows"), if autostart() { MF_CHECKED } else { MF_UNCHECKED });
         line();
-        item(Quit, w!("Beenden"), MF_STRING);
+        item(Quit, w!("Quit"), MF_STRING);
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
-        // Ohne Vordergrundfenster schließt sich das Menü bei einem Klick daneben nicht.
+        // Without a foreground window the menu does not close on a click next to it.
         let _ = SetForegroundWindow(hwnd);
         let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, hwnd, None).0;
         let _ = DestroyMenu(m);
@@ -94,7 +94,7 @@ const NAME: PCWSTR = w!("win-overview");
 const TASK: &str = "win-overview";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Aufruf von schtasks.exe ohne Konsolenfenster. None, wenn er fehlschlägt.
+/// Calls schtasks.exe without a console window. None if it fails.
 fn schtasks(args: &[&str]) -> Option<String> {
     let o = Command::new(system32("schtasks.exe")).args(args).creation_flags(CREATE_NO_WINDOW).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -106,14 +106,14 @@ fn system32(file: &str) -> PathBuf {
     PathBuf::from(String::from_utf16_lossy(&buf[..n])).join(file)
 }
 
-/// Zustand der von install.ps1 angelegten Aufgabe, None wenn es keine gibt
+/// State of the task created by install.ps1, None if there is none
 fn task_enabled() -> Option<bool> {
     let xml = schtasks(&["/Query", "/TN", TASK, "/XML"])?;
     Some(!xml.contains("<Enabled>false</Enabled>"))
 }
 
-/// Mit install.ps1 eingerichtet startet eine Aufgabe das Programm (mit Adminrechten),
-/// sonst ein gewöhnlicher Run-Eintrag.
+/// When set up with install.ps1, a task starts the program (as administrator),
+/// otherwise an ordinary Run entry does.
 pub fn autostart() -> bool {
     task_enabled().unwrap_or_else(run_entry)
 }
@@ -140,11 +140,11 @@ pub fn set_autostart(on: bool) -> Result<()> {
 }
 
 pub fn open_config() {
-    // Fester Pfad: Eine Suche nach "notepad.exe" könnte ein anderes Programm umleiten.
+    // Fixed path: a search for "notepad.exe" could be redirected to another program.
     let _ = Command::new(system32("notepad.exe")).arg(crate::config::Config::path()).spawn();
 }
 
-/// Vier Kacheln, 32 x 32 Pixel
+/// Four tiles, 32 x 32 pixels
 fn make_icon() -> Result<HICON> {
     let mut px = vec![0u8; 32 * 32 * 4];
     for y in 0..32 {

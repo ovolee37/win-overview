@@ -1,8 +1,8 @@
-﻿# Installiert win-overview nach "C:\Program Files" und startet es bei der Anmeldung mit Adminrechten.
-# Nach jedem "cargo build --release" erneut ausführen. Deinstallieren: install.ps1 -Uninstall
+﻿# Installs win-overview to "C:\Program Files" and starts it as administrator at sign-in.
+# Run it again after every "cargo build --release". To uninstall: install.ps1 -Uninstall
 param([switch]$Uninstall, [string]$User = "$env:USERDOMAIN\$env:USERNAME", [string]$Log)
 $ErrorActionPreference = 'Stop'
-# Im heruntergeladenen Paket liegt das Programm daneben, sonst wurde es selbst gebaut.
+# In the downloaded package the program is next to this script, otherwise it was built locally.
 $source = Join-Path $PSScriptRoot 'win-overview.exe'
 if (-not (Test-Path $source)) { $source = Join-Path $PSScriptRoot 'target\release\win-overview.exe' }
 $dir = Join-Path $env:ProgramFiles 'win-overview'
@@ -18,12 +18,12 @@ if (-not $admin) {
 }
 
 try {
-    if (-not $Uninstall -and -not (Test-Path $source)) { throw 'win-overview.exe fehlt. Zuerst bauen: cargo build --release' }
-    # Laufende Instanz beenden und kurz warten
+    if (-not $Uninstall -and -not (Test-Path $source)) { throw 'win-overview.exe is missing. Build it first: cargo build --release' }
+    # Quit the running instance and wait briefly
     Get-Process win-overview -ErrorAction SilentlyContinue | ForEach-Object {
         $file = if (Test-Path $exe) { $exe } else { $source }
         Start-Process $file -ArgumentList '--quit' -Wait
-        if (-not $_.WaitForExit(5000)) { throw 'Die laufende Instanz ließ sich nicht beenden.' }
+        if (-not $_.WaitForExit(5000)) { throw 'Could not quit the running instance.' }
     }
     if ($Uninstall) {
         Unregister-ScheduledTask -TaskName win-overview -Confirm:$false -ErrorAction SilentlyContinue
@@ -31,7 +31,7 @@ try {
     } else {
         New-Item -ItemType Directory -Force $dir | Out-Null
         Copy-Item $source $exe -Force
-        Unblock-File $exe # sonst kann Windows den Start der heruntergeladenen Datei anhalten
+        Unblock-File $exe # otherwise Windows may block the downloaded file from starting
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
         Register-ScheduledTask -TaskName win-overview -Force -Settings $settings `

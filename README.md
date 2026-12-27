@@ -4,8 +4,6 @@ A fast window overview for Windows 11, inspired by KDE Plasma. Press a shortcut 
 
 [Deutsche Fassung](README.de.md)
 
-> The user interface is currently in German only.
-
 ## Features
 
 - Live previews that glide from the desktop into the overview and back
@@ -55,7 +53,7 @@ Settings are in the tray icon's menu. They are stored in `%APPDATA%\win-overview
 
 ## Privacy
 
-win-overview has no network code and no telemetry. It uses a keyboard hook to detect its shortcuts and does not record what you type. Remembered window pictures stay in memory and are never written to disk; you can turn them off under Einstellungen > Erweitert > "Bilder merken".
+win-overview has no network code and no telemetry. It uses a keyboard hook to detect its shortcuts and does not record what you type. Remembered window pictures stay in memory and are never written to disk; you can turn them off under Settings > Advanced > Remember pictures.
 
 ## Build
 

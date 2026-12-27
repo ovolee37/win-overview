@@ -1,5 +1,5 @@
-//! Der Prozess der Oberfläche: Übersicht und Einstellungen. Er beendet sich, wenn der Wächter es
-//! sagt oder selbst nicht mehr läuft.
+//! The UI process: overview and settings. It ends when the guard says so or is no longer running
+//! itself.
 
 use crate::config::{Config, Sizes};
 use crate::ipc::*;
@@ -29,16 +29,16 @@ const WM_FOCUS_LOST: u32 = WM_APP + 4;
 const TIMER: usize = 1;
 const WM_PICTURE: u32 = WM_APP + 6;
 const WM_SNAPSHOT: u32 = WM_APP + 7;
-/// So lange gilt ein gemerktes Bild als frisch.
+/// How long a remembered picture counts as fresh.
 const FRESH_SECS: u64 = 30;
 const REBUILD_TIMER: usize = 2;
-/// Beim Umschalten der Auflösung kommen mehrere Meldungen kurz nacheinander.
+/// Changing the resolution sends several messages in quick succession.
 const REBUILD_MS: u32 = 150;
 
 struct App {
     main: HWND,
     guard: HWND,
-    /// Zuletzt gemeldeter Zustand
+    /// Last reported state
     reported: Option<usize>,
     cfg: Config,
     sizes: Sizes,
@@ -47,25 +47,25 @@ struct App {
     settings: Option<Settings>,
     images: Images,
     snapshots: HashMap<isize, Snapshot>,
-    /// Letzte Aufnahme je Fenster
+    /// Last picture taken per window
     taken: HashMap<isize, Instant>,
     snapper: Sender<Job>,
-    /// Fenster, deren Icon schon angefordert wurde
+    /// Windows whose icon has already been requested
     requested: HashSet<isize>,
     loader: Sender<(isize, String)>,
 }
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 
-/// Führt `f` mit der Anwendung aus. None, wenn sie gerade beschäftigt ist: Windows ruft
-/// die Fensterprozedur auch mitten aus eigenen API-Aufrufen heraus auf.
+/// Runs `f` with the application. None if it is busy: Windows also calls the window procedure
+/// from within our own API calls.
 fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
-/// Zum Messen: Ist WIN_OVERVIEW_TIMING gesetzt, wird die Öffnungsdauer dort angehängt.
-/// Nur in Debug-Builds, denn das installierte Programm läuft mit Adminrechten und soll
-/// keine Dateien schreiben, deren Pfad ein anderes Programm vorgeben kann.
+/// For measuring: if WIN_OVERVIEW_TIMING is set, the opening time is appended to that file.
+/// Only in debug builds, because the installed program runs as administrator and should not
+/// write files whose path another program can choose.
 fn log_timing(start: Instant) {
     use std::io::Write;
     if !cfg!(debug_assertions) {
@@ -83,7 +83,7 @@ impl App {
         post(self.guard, message, wp, self.main.0 as isize);
     }
 
-    /// Meldet dem Wächter, ob die Übersicht Tasten braucht und ob noch etwas zu sehen ist.
+    /// Tells the guard whether the overview needs keys and whether anything is still visible.
     fn report(&mut self) {
         let open = self.overlay.as_ref().is_some_and(|o| !o.closing());
         let busy = self.overlay.is_some() || self.settings.is_some();
@@ -96,7 +96,7 @@ impl App {
 
     fn toggle(&mut self) {
         match &self.overlay {
-            // Gleitet noch zurück: sofort neu öffnen
+            // Still gliding back: open again at once
             Some(o) if o.closing() => self.overlay = None,
             Some(_) => return self.close(true, None),
             None => {}
@@ -106,7 +106,7 @@ impl App {
         self.images.remembered = self.snapshots.iter().map(|(&h, s)| (h, (s.width as f32, s.height as f32))).collect();
         let Ok(o) = Overlay::open(&self.graphics, &self.cfg, &self.sizes, &self.images) else { return };
         log_timing(start);
-        // Icons geschlossener Fenster vergessen, denn Windows vergibt Fensternummern neu.
+        // Forget the icons of closed windows, because Windows reuses window handles.
         let open: HashSet<isize> = o.windows().map(|(h, _)| h.0 as isize).collect();
         self.images.icons.retain(|h, _| open.contains(h));
         self.requested.retain(|h| open.contains(h));
@@ -115,7 +115,7 @@ impl App {
         unsafe { SetTimer(Some(self.main), TIMER, 250, None) };
     }
 
-    /// Verwirft die geschlossene Übersicht und merkt sich danach Bilder der offenen Fenster.
+    /// Drops the closed overview and then takes pictures of the open windows.
     fn finish(&mut self) {
         let Some(o) = self.overlay.take() else { return };
         self.images.pictures.clear();
@@ -132,7 +132,7 @@ impl App {
         }
     }
 
-    /// Icons laden und gemerkte Bilder entpacken
+    /// Load icons and decode remembered pictures
     fn request_icons(&mut self) {
         let Some(o) = &self.overlay else { return };
         for h in o.wanted() {
@@ -147,7 +147,7 @@ impl App {
         }
     }
 
-    /// Gibt den Fokus sofort ab, die Fenster gleiten danach noch zurück.
+    /// Gives up the focus at once, the windows still glide back afterwards.
     fn close(&mut self, restore_focus: bool, chosen: Option<HWND>) {
         let Some(o) = self.overlay.as_mut().filter(|o| !o.closing()) else { return };
         if *o.sizes() != self.sizes {
@@ -157,7 +157,7 @@ impl App {
         unsafe {
             let _ = KillTimer(Some(self.main), TIMER);
             if restore_focus && IsWindow(Some(o.previous())).as_bool() {
-                // Ein Spiel hat sich beim Öffnen vielleicht selbst minimiert.
+                // A game may have minimized itself when the overview opened.
                 if IsIconic(o.previous()).as_bool() {
                     let _ = ShowWindowAsync(o.previous(), SW_RESTORE);
                 }
@@ -179,7 +179,7 @@ impl App {
                         let _ = ShowWindowAsync(h, SW_RESTORE);
                     }
                 }
-                // Solange das Overlay den Fokus hat, darf es ihn weitergeben.
+                // As long as the overlay has the focus, it may pass it on.
                 force_foreground(h);
                 self.close(false, Some(h));
             }
@@ -228,10 +228,10 @@ impl App {
                 if r.is_ok() {
                     self.tell(WM_CONFIG, 0);
                 }
-                self.note(r.map_err(|e| format!("Nicht gespeichert: {e}")), None);
+                self.note(r.map_err(|e| format!("Not saved: {e}")), None);
             }
             Event::Autostart(on) => {
-                let r = tray::set_autostart(on).map_err(|e| format!("Autostart ließ sich nicht ändern: {e}"));
+                let r = tray::set_autostart(on).map_err(|e| format!("Could not change the autostart: {e}"));
                 if let (Ok(()), Some(s)) = (&r, &mut self.settings) {
                     s.autostart = on;
                 }
@@ -248,7 +248,7 @@ impl App {
                 if r.is_ok() {
                     self.tell(WM_CONFIG, 0);
                 }
-                self.note(r, Some("Neu geladen."));
+                self.note(r, Some("Reloaded."));
             }
             Event::Preview => return self.toggle(),
             Event::Close => {
@@ -286,7 +286,7 @@ enum Job {
     Decode(Snapshot),
 }
 
-/// Nimmt Fensterbilder auf und entpackt sie, mit niedriger Priorität neben allem anderen.
+/// Takes and decodes window pictures, at a lower priority than everything else.
 fn start_snapper(main: HWND) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     let main = main.0 as isize;
@@ -294,7 +294,7 @@ fn start_snapper(main: HWND) -> Sender<Job> {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let Ok(loader) = IconLoader::new() else { return };
-        // Zeiger bleiben im eigenen Prozess.
+        // Pointers stay within our own process.
         fn hand_over<T>(main: isize, message: u32, h: isize, value: T) {
             let p = Box::into_raw(Box::new(value));
             if !post(HWND(main as *mut _), message, h as usize, p as isize) {
@@ -319,7 +319,7 @@ fn start_snapper(main: HWND) -> Sender<Job> {
     tx
 }
 
-/// Lädt Icons im Hintergrund und meldet sie als WM_ICON.
+/// Loads icons in the background and reports them as WM_ICON.
 fn start_icon_loader(main: HWND) -> Sender<(isize, String)> {
     let (tx, rx) = channel::<(isize, String)>();
     let main = main.0 as isize;
@@ -360,7 +360,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             with(|a| {
                 let Some(s) = &mut a.settings else { return };
                 let e = if wp.0 == 1 {
-                    s.note = Some(("Bitte Win, Strg oder Alt mit A–Z, 0–9, F1–F24, Tab oder Leertaste.".into(), true));
+                    s.note = Some(("Please use Win, Ctrl or Alt with A–Z, 0–9, F1–F24, Tab or Space.".into(), true));
                     Event::Redraw
                 } else {
                     s.recorded(key, &mut a.cfg)
@@ -385,7 +385,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 s.send(h, guard);
             }
         }
-        // Beim Start schickt der Wächter die aufbewahrten Bilder.
+        // At the start the guard sends the pictures it has kept.
         WM_COPYDATA => {
             if let Some(s) = Snapshot::receive(lp) {
                 with(|a| {
@@ -428,8 +428,8 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
             });
         }
-        // Monitore geändert: Die Aufteilung stimmt nicht mehr. Nicht schließen, denn das gäbe einem
-        // Spiel im exklusiven Vollbild den Fokus zurück, das beim Verlassen die Auflösung umstellt.
+        // Monitors changed: the arrangement is no longer right. Do not close, because that would give
+        // the focus back to a game in exclusive fullscreen that changes the resolution when left.
         WM_DISPLAYCHANGE => {
             with(|a| match &a.overlay {
                 Some(o) if o.closing() => a.overlay = None,
@@ -445,7 +445,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     LRESULT(0)
 }
 
-/// Farbauswahl von Windows. Läuft modal, darf also keine Anwendungsdaten geliehen halten.
+/// Color picker of Windows. It is modal, so it must not hold a borrow of application data.
 unsafe fn pick_color(owner: HWND, rgb: u32) -> Option<u32> {
     use windows::Win32::UI::Controls::Dialogs::*;
     let swap = |c: u32| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF;
@@ -491,7 +491,7 @@ unsafe extern "system" fn settings_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
         WM_MOUSEMOVE => input(&mut |s, c| s.mouse_move(x, y, c)),
         WM_MOUSELEAVE => input(&mut |s, _| s.mouse_leave()),
         WM_LBUTTONDOWN => input(&mut |s, c| s.press(x, y, c)),
-        // Auch wenn Windows den Zug abbricht, wird der erreichte Wert gespeichert.
+        // Even if Windows cancels the drag, the value reached is saved.
         WM_LBUTTONUP | WM_CAPTURECHANGED => input(&mut |s, _| s.release()),
         WM_KEYDOWN => input(&mut |s, c| s.key(wp.0 as u16, c)),
         WM_ACTIVATE => {
@@ -522,8 +522,8 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         });
     };
     match msg {
-        // Mit gehaltenem Alt kommt Entf als WM_SYSKEYDOWN. Beim Gedrückthalten (Bit 30) soll sich
-        // nicht ein Fenster nach dem anderen schließen.
+        // With Alt held, Del arrives as WM_SYSKEYDOWN. Holding it down (bit 30) should not close one
+        // window after another.
         WM_KEYDOWN | WM_SYSKEYDOWN if wp.0 == VK_DELETE.0 as usize => {
             if lp.0 & (1 << 30) == 0 {
                 overlay(&mut |o| o.key(VK_DELETE.0));
@@ -539,7 +539,7 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
         }
         WM_MOUSEWHEEL => {
-            // Hier sind es Bildschirmkoordinaten.
+            // These are screen coordinates.
             let p = POINT { x: x as i32, y: y as i32 };
             let steps = ((wp.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0;
             overlay(&mut |o| {
@@ -560,7 +560,7 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_LBUTTONUP => overlay(&mut |o| o.release(h, x, y, false)),
         WM_MBUTTONUP => overlay(&mut |o| o.release(h, x, y, true)),
         WM_ACTIVATE if wp.0 & 0xFFFF == WA_INACTIVE as usize => {
-            // Erst nach dem Wechsel prüfen, ob der Fokus nur zu einem anderen Monitor ging.
+            // Only check after the change whether the focus just went to another monitor.
             with(|a| {
                 if a.overlay.as_ref().is_some_and(|o| o.owns(h)) {
                     let _ = PostMessageW(Some(a.main), WM_FOCUS_LOST, WPARAM(0), LPARAM(0));
@@ -576,7 +576,7 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     LRESULT(0)
 }
 
-/// Führt die Oberfläche für den Wächter mit dem Fenster `guard` aus.
+/// Runs the UI for the guard with the window `guard`.
 pub fn run(guard: HWND) -> Result<()> {
     unsafe {
         let mut pid = 0;
@@ -603,7 +603,7 @@ pub fn run(guard: HWND) -> Result<()> {
             main,
             guard,
             reported: None,
-            // Fehler in der Datei hat schon der Wächter gemeldet.
+            // The guard has already reported errors in the file.
             cfg: Config::load().unwrap_or_default(),
             sizes: Sizes::load(),
             graphics: Graphics::new()?,
@@ -620,7 +620,7 @@ pub fn run(guard: HWND) -> Result<()> {
         APP.with(|a| *a.borrow_mut() = Some(app));
 
         let mut m = MSG::default();
-        // Beim Start wartet meist schon ein Auftrag. Nur ohne ihn vorab laden.
+        // A job is usually waiting at the start. Only load in advance without one.
         let mut prewarmed = false;
         'run: loop {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
@@ -631,12 +631,12 @@ pub fn run(guard: HWND) -> Result<()> {
                 DispatchMessageW(&m);
                 with(App::report);
             }
-            // Während einer Animation Bild für Bild weiter, Eingaben gehen vor. Sonst schlafen.
+            // During an animation continue frame by frame, input goes first. Otherwise sleep.
             if with(|a| a.overlay.as_ref().is_some_and(|o| o.animating())) == Some(true) {
                 prewarmed = true;
                 with(App::animate);
                 with(App::report);
-                // Wartet auf das nächste Bild. Schlägt das fehl, nicht ungebremst weiterlaufen.
+                // Waits for the next frame. If that fails, do not run on unthrottled.
                 if DwmFlush().is_err() {
                     std::thread::sleep(std::time::Duration::from_millis(8));
                 }
@@ -657,7 +657,7 @@ pub fn run(guard: HWND) -> Result<()> {
                 _ => {}
             }
         }
-        // Räumt Vorschauen und Overlay-Fenster auf.
+        // Cleans up previews and overlay windows.
         let app = APP.with(|a| a.borrow_mut().take());
         drop(app);
     }

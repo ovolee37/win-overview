@@ -1,9 +1,9 @@
-//! Gemerkte Fensterbilder. Von minimierten Fenstern hat Windows manchmal kein Bild mehr und
-//! liefert nur einen grauen Platzhalter. Dann zeigt die Übersicht das zuletzt gemerkte.
+//! Remembered window pictures. Windows sometimes no longer has a picture of a minimized window and
+//! only provides a grey placeholder. The overview then shows the last one remembered.
 //!
-//! Die Oberfläche nimmt die Bilder nach dem Schließen im Hintergrund auf. Aufbewahrt werden sie
-//! als JPEG im Speicher des Wächters, weil sich die Oberfläche zwischendurch beendet. Es
-//! entstehen keine Dateien.
+//! The UI takes the pictures in the background after closing. They are kept as JPEG in the
+//! guard's memory because the UI ends itself in between. No files are
+//! created.
 
 use crate::windows_enum::{process_id, visible_frame, Icon, IconLoader};
 use windows::core::Result;
@@ -17,26 +17,26 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Längste Kante der gemerkten Bilder
+/// Longest edge of the remembered pictures
 const LONGEST: u32 = 1280;
 const LARGEST_JPEG: usize = 4 << 20;
-/// Kennung in WM_COPYDATA
+/// Id in WM_COPYDATA
 const KIND: usize = 0x534E_4150;
 const HEAD: usize = 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub hwnd: isize,
-    /// Windows vergibt Fensternummern neu, erst mit dem Prozess ist es eindeutig.
+    /// Windows reuses window handles, only together with the process is it unique.
     pid: u32,
-    /// Größe des Fensters bei der Aufnahme
+    /// Size of the window when the picture was taken
     pub width: u32,
     pub height: u32,
     jpeg: Vec<u8>,
 }
 
 impl Snapshot {
-    /// Gibt es das Fenster noch?
+    /// Does the window still exist?
     pub fn valid(&self) -> bool {
         let h = HWND(self.hwnd as *mut _);
         unsafe { IsWindow(Some(h)).as_bool() && process_id(h) == self.pid }
@@ -61,7 +61,7 @@ impl Snapshot {
         (size.contains(&s.width) && size.contains(&s.height) && !jpeg.is_empty() && jpeg.len() <= LARGEST_JPEG).then_some(s)
     }
 
-    /// Schickt das Bild an den anderen Prozess, Windows kopiert es dabei.
+    /// Sends the picture to the other process, Windows copies it on the way.
     pub fn send(&self, from: HWND, to: HWND) {
         let b = self.to_bytes();
         let c = COPYDATASTRUCT { dwData: KIND, cbData: b.len() as u32, lpData: b.as_ptr() as *mut _ };
@@ -71,7 +71,7 @@ impl Snapshot {
         }
     }
 
-    /// Liest eine WM_COPYDATA-Nachricht.
+    /// Reads a WM_COPYDATA message.
     pub unsafe fn receive(lp: LPARAM) -> Option<Snapshot> {
         let c = (lp.0 as *const COPYDATASTRUCT).as_ref()?;
         if c.dwData != KIND || c.lpData.is_null() {
@@ -94,8 +94,8 @@ impl Snapshot {
     }
 }
 
-/// Nimmt ein offenes Fenster auf, auch wenn andere es verdecken. None bei minimierten Fenstern,
-/// Vollbild (Spiele sollen dabei nicht stocken) und solchen, die sich nicht aufnehmen lassen.
+/// Takes a picture of an open window, even if others cover it. None for minimized windows, full
+/// screen (games should not stutter) and windows that cannot be captured.
 pub fn take(h: HWND, loader: &IconLoader) -> Option<Snapshot> {
     unsafe {
         let frame = visible_frame(h)?;
@@ -115,7 +115,7 @@ pub fn take(h: HWND, loader: &IconLoader) -> Option<Snapshot> {
         if w <= 0 || t <= 0 || w > 16384 || t > 16384 {
             return None;
         }
-        // Programme ohne eigene Skalierung malen kleiner, erst Windows vergrößert ihr Bild.
+        // Programs without scaling of their own draw smaller, Windows then enlarges their picture.
         let (mut dpi, mut dpi_y) = (96, 96);
         let _ = windows::Win32::UI::HiDpi::GetDpiForMonitor(
             monitor, windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y,
@@ -145,7 +145,7 @@ pub fn take(h: HWND, loader: &IconLoader) -> Option<Snapshot> {
     }
 }
 
-/// None, wenn das Bild einfarbig ist, etwa schwarz bei geschützten Inhalten.
+/// None if the picture has a single color, for example black for protected content.
 unsafe fn encode(bmp: HBITMAP, part: WICRect, loader: &IconLoader) -> Result<Option<Vec<u8>>> {
     let wic = &loader.wic;
     let source = wic.CreateBitmapFromHBITMAP(bmp, HPALETTE::default(), WICBitmapIgnoreAlpha)?;
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn plain_images() {
-        // Zwei Pixel je Zeile, zwei Füllbytes
+        // Two pixels per row, two padding bytes
         assert!(plain(&[7, 7, 7, 7, 7, 7, 0, 1, 7, 7, 7, 7, 7, 7, 2, 3], 2, 8));
         assert!(!plain(&[7, 7, 7, 7, 7, 8, 0, 0, 7, 7, 7, 7, 7, 7, 0, 0], 2, 8));
     }

@@ -1,60 +1,60 @@
-//! Einstellungen aus `%APPDATA%\win-overview\config.toml`.
+//! Settings from `%APPDATA%\win-overview\config.toml`.
 
 use crate::hook::Hotkey;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-const TEMPLATE: &str = r##"# win-overview: am einfachsten über "Einstellungen" im Tray-Menü zu ändern.
-# Nach eigenen Änderungen hier: Einstellungen > Erweitert > Datei neu laden.
+const TEMPLATE: &str = r##"# win-overview: easiest to change through "Settings" in the tray menu.
+# After editing this file: Settings > Advanced > Reload file.
 
-# Tastenkürzel: Win, Ctrl, Alt, Shift plus eine Taste (A-Z, 0-9, F1-F24, Tab, Space)
+# Shortcut: Win, Ctrl, Alt, Shift plus one key (A-Z, 0-9, F1-F24, Tab, Space)
 hotkey = "Win+Tab"
-# Zweites Kürzel, "" schaltet es ab
+# Second shortcut, "" turns it off
 fallback_hotkey = "Win+W"
-# Alt+Tab von Windows abschalten, solange win-overview läuft
+# Turn off the Alt+Tab of Windows while win-overview is running
 block_alt_tab = false
 
-# "per-monitor": jeder Monitor zeigt seine eigenen Fenster
-# "active":      alle Fenster erscheinen auf dem aktiven Monitor
+# "per-monitor": every monitor shows its own windows
+# "active":      all windows appear on the active monitor
 monitor_mode = "per-monitor"
 
-# "natural": wie in KDE, große Fenster bleiben groß und kleine klein
-# "grid":    gleichmäßige Zeilen
+# "natural": as in KDE, large windows stay large and small ones small
+# "grid":    even rows
 layout = "natural"
 
-# Minimierte Fenster mit anzeigen (mit ihrem letzten Bild)
+# Show minimized windows too (with their last picture)
 show_minimized = true
 
-# Hintergrund verschwommen (Acrylic) oder einfarbig dunkel
+# Blurred background (acrylic) or plain dark
 blur = true
-# Abdunklung von 0.0 (keine) bis 1.0 (schwarz)
+# Dimming from 0.0 (none) to 1.0 (black)
 dim = 0.55
 
-# Abstand zwischen den Fenstern (16 bis 120)
+# Gap between the windows (16 to 120)
 gap = 56.0
-# Symbol und Titel über jedem Fenster, Schriftgröße 10 bis 24
+# Icon and title above every window, font size 10 to 24
 titles = true
 title_size = 13.0
-# Suchfeld anzeigen. Tippen sucht auch ohne.
+# Show the search box. Typing searches without it too.
 search_bar = true
-# Farbe für Suchfeld und Einstellungen
+# Color of the search box and settings
 accent = "#3DAEE9"
 
-# Öffnen und Schließen: So viele Sekunden gleiten die Fenster, 0.0 schaltet es ab
+# Opening and closing: the windows glide for this many seconds, 0.0 turns it off
 open_time = 0.25
 
-# Hover-Effekt: Das Fenster unter der Maus wächst. Bei Auswahl mit Tab wächst es immer.
+# Hover effect: the window under the mouse grows. When selecting with Tab it always grows.
 grow = true
-# Größe von 1.02 bis 1.3, begrenzt durch den Abstand
+# Size from 1.02 to 1.3, limited by the gap
 grow_size = 1.1
-# Dauer in Sekunden, 0.0 bis 1.0
+# Duration in seconds, 0.0 to 1.0
 grow_time = 0.3
 
-# So viele Sekunden nach dem Schließen gibt das Programm den Grafikspeicher frei (bis 600).
-# Das nächste Öffnen dauert dann etwas länger. 0 behält ihn dauerhaft.
+# This many seconds after closing, the program releases the graphics memory (up to 600).
+# The next opening then takes a little longer. 0 keeps it for good.
 release_after = 60.0
-# Bilder offener Fenster im Arbeitsspeicher merken und zeigen, wenn Windows für ein minimiertes keins hat
+# Keep pictures of open windows in memory and show them when Windows has none for a minimized one
 snapshots = true
 "##;
 
@@ -144,13 +144,13 @@ impl Config {
         self.accent = format!("#{rgb:06X}");
     }
 
-    /// Die Vorlage samt Erklärungen, mit den aktuellen Werten
+    /// The template with its explanations, filled with the current values
     fn to_text(&self) -> Result<String, String> {
         let values = toml::Table::try_from(self).map_err(|e| e.to_string())?;
         let line = |l: &str| {
             let key = l.split(" = ").next().unwrap_or_default();
             match values.get(key) {
-                // Über f32, sonst stünde dort 0.550000011920929
+                // Via f32, otherwise it would read 0.550000011920929
                 Some(toml::Value::Float(v)) => format!("{key} = {:?}\n", *v as f32),
                 Some(v) => format!("{key} = {v}\n"),
                 None => format!("{l}\n"),
@@ -172,7 +172,7 @@ impl Config {
         base.join("win-overview").join("config.toml")
     }
 
-    /// Lädt die Datei und legt sie beim ersten Start mit Erklärungen an.
+    /// Loads the file and creates it with explanations on the first start.
     pub fn load() -> Result<Config, String> {
         let path = Self::path();
         match std::fs::read_to_string(&path) {
@@ -189,7 +189,7 @@ impl Config {
     }
 
     fn parse(text: &str) -> Result<Config, String> {
-        // Der Windows-Editor kann eine BOM voranstellen.
+        // Notepad may put a BOM in front.
         let text = text.trim_start_matches('\u{feff}');
         let mut c: Config = toml::from_str(text).map_err(|e| e.to_string())?;
         let d = Config::default();
@@ -202,7 +202,7 @@ impl Config {
         limit(&mut c.grow_time, Self::GROW_TIME, d.grow_time);
         limit(&mut c.release_after, Self::RELEASE, d.release_after);
         if parse_color(&c.accent).is_none() {
-            return Err(format!("Farbe \"{}\" muss wie \"#3DAEE9\" aussehen", c.accent));
+            return Err(format!("Color \"{}\" must look like \"#3DAEE9\"", c.accent));
         }
         c.hotkeys()?;
         Ok(c)
@@ -217,7 +217,7 @@ impl Config {
     }
 }
 
-/// Größenfaktoren je Anwendung, im Overlay per Mausrad eingestellt und in `sizes.toml` gemerkt
+/// Size factors per application, set in the overlay with the mouse wheel and kept in `sizes.toml`
 #[derive(Clone, Default, PartialEq)]
 pub struct Sizes(BTreeMap<String, f32>);
 
@@ -246,7 +246,7 @@ impl Sizes {
         self.0.get(app).copied().unwrap_or(1.0)
     }
 
-    /// Ändert um `steps` Rasten zu je 10 Prozent.
+    /// Changes by `steps` notches of 10 percent each.
     pub fn scale(&mut self, app: &str, steps: f32) {
         let v = (self.get(app) * 1.1f32.powf(steps)).clamp(Self::RANGE.0, Self::RANGE.1);
         if (v - 1.0).abs() < 0.03 {
@@ -282,8 +282,8 @@ mod tests {
         c.set_accent(0x0A0B0C);
         let text = c.to_text().unwrap();
         assert_eq!(Config::parse(&text).unwrap(), c);
-        assert!(text.contains("accent = \"#0A0B0C\"") && text.contains("dim = 0.3\n") && text.contains("# Zweites"));
-        assert!(Config::parse("accent = \"rot\"").is_err());
+        assert!(text.contains("accent = \"#0A0B0C\"") && text.contains("dim = 0.3\n") && text.contains("# Second"));
+        assert!(Config::parse("accent = \"red\"").is_err());
     }
 
     #[test]
@@ -305,7 +305,7 @@ mod tests {
         let c = Config::parse("\u{feff}monitor_mode = \"active\"\ndim = 7.0").unwrap();
         assert_eq!((c.monitor_mode, c.dim), (MonitorMode::Active, 1.0));
         assert!(Config::parse("hotkey = \"Tab\"").is_err());
-        assert!(Config::parse("tippfehler = 1").is_err());
+        assert!(Config::parse("typo = 1").is_err());
         assert_eq!(Config::parse("fallback_hotkey = \"\"").unwrap().hotkeys().unwrap().len(), 1);
     }
 }

@@ -1,4 +1,4 @@
-//! Rasterberechnung und Navigation, ohne jede Windows-Abhängigkeit.
+//! Grid calculation and navigation, without any dependency on Windows.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -18,15 +18,15 @@ impl Rect {
 }
 
 impl Rect {
-    /// Zwischenstand auf dem Weg nach `to`, `t` von 0 bis 1
+    /// Intermediate state on the way to `to`, `t` from 0 to 1
     pub fn toward(&self, to: Rect, t: f32) -> Rect {
         let mix = |a: f32, b: f32| a + (b - a) * t;
         Rect { x: mix(self.x, to.x), y: mix(self.y, to.y), w: mix(self.w, to.w), h: mix(self.h, to.h) }
     }
 }
 
-/// Verkleinertes `thumb` mitten in der Taskleiste. Sie ist der Streifen, den `work` vom ganzen
-/// Monitor `full` frei lässt. Ohne Streifen (automatisch ausgeblendet) gilt der untere Rand.
+/// Scaled-down `thumb` in the middle of the taskbar, which is the strip that `work` leaves free of
+/// the whole monitor `full`. Without a strip (auto-hidden) the bottom edge is used.
 pub fn dock(full: Rect, work: Rect, thumb: Rect, least: f32) -> Rect {
     let (cx, cy) = full.center();
     let left = work.x - full.x;
@@ -48,7 +48,7 @@ pub fn dock(full: Rect, work: Rect, thumb: Rect, least: f32) -> Rect {
     Rect { x: x - w / 2.0, y: y - h / 2.0, w, h }
 }
 
-/// Eine Kachel: `cell` umfasst Titelzeile und Vorschau, `thumb` nur die Vorschau.
+/// A tile: `cell` covers title row and preview, `thumb` only the preview.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cell {
     pub cell: Rect,
@@ -56,8 +56,8 @@ pub struct Cell {
 }
 
 impl Cell {
-    /// Vergrößert die Kachel um ihre Mitte. Sie bleibt in `bounds` und wächst höchstens so weit,
-    /// dass sie die Nachbarn im Abstand `gap` nicht verdeckt.
+    /// Enlarges the tile around its center. It stays within `bounds` and grows at most so far that
+    /// it does not cover its neighbors at distance `gap`.
     pub fn grown(&self, factor: f32, bounds: Rect, gap: f32) -> Cell {
         let c = self.cell;
         let limit = |len: f32, room: f32| (1.0 + 1.6 * gap / len.max(1.0)).min(room / len.max(1.0));
@@ -72,24 +72,24 @@ impl Cell {
     }
 }
 
-/// Ein Fenster für die Anordnung: Originalgröße und gewünschter Größenfaktor
+/// A window to be arranged: original size and desired size factor
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Item {
     pub w: f32,
     pub h: f32,
     pub weight: f32,
-    /// Mitte auf dem Desktop, relativ zur Monitormitte (-0.5 bis 0.5)
+    /// Center on the desktop, relative to the monitor's center (-0.5 to 0.5)
     pub home: (f32, f32),
-    /// Feste Kennung für eine stabile Reihenfolge
+    /// Fixed id for a stable order
     pub id: isize,
 }
 
-/// Verteilt Fenster in Zeilen. Probiert alle Zeilenzahlen und nimmt die mit der größten
-/// sichtbaren Vorschaufläche. `weight` gilt relativ zu den anderen Fenstern. Über die
-/// Originalgröße hinaus wächst ein Fenster nur mit einem Faktor über 1.
+/// Distributes windows in rows. Tries every number of rows and takes the one with the largest
+/// visible preview area. `weight` is relative to the other windows. A window only grows beyond
+/// its original size with a factor above 1.
 pub fn grid(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
     let mut best: (f32, Vec<Cell>) = (-1.0, vec![Cell::default(); items.len()]);
-    // Sehr schmale oder breite Fenster bekommen eine Zelle, in die auch ein Titel passt.
+    // Very narrow or wide windows get a cell that also has room for a title.
     let aspect: Vec<f32> = items.iter().map(|s| (s.w / s.h.max(1.0)).clamp(0.7, 3.0)).collect();
     let share = |i: usize| aspect[i] * items[i].weight;
     let total: f32 = (0..items.len()).map(share).sum();
@@ -104,7 +104,7 @@ pub fn grid(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
         rows.retain(|r| !r.is_empty());
         let gaps = gap * (rows.len() - 1) as f32;
         let tallest: f32 = rows.iter().map(|r| r.iter().map(|&i| items[i].weight).fold(0.0, f32::max)).sum();
-        // Gemeinsame Grundhöhe aller Zeilen, damit die Faktoren über Zeilen hinweg vergleichbar sind
+        // Common base height of all rows, so that the factors are comparable across rows
         let mut base = (area.h - gaps - header * rows.len() as f32) / tallest;
         for r in &rows {
             let row_gaps = gap * (r.len() - 1) as f32;
@@ -146,9 +146,9 @@ pub fn grid(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
     best.1
 }
 
-/// Anordnung wie in KDE Plasma: Alle Fenster schrumpfen um denselben Faktor, große bleiben also
-/// groß und kleine klein. Das größte liegt in der Mitte, die übrigen legen sich dicht darum,
-/// möglichst auf der Seite, auf der sie auch auf dem Desktop liegen.
+/// Arrangement as in KDE Plasma: all windows shrink by the same factor, so large ones stay large
+/// and small ones small. The largest is in the middle, the others are packed closely around it,
+/// preferably on the side where they are on the desktop.
 pub fn natural(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
     if items.is_empty() {
         return vec![];
@@ -159,14 +159,14 @@ pub fn natural(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
         items
             .iter()
             .map(|i| {
-                // Winzige Fenster schrumpfen weniger, damit sie erkennbar bleiben.
+                // Tiny windows shrink less so that they stay recognizable.
                 let boost = (longest * SMALLEST / long(i)).max(1.0);
                 let f = (k * boost).min(1.0) * i.weight;
                 (i.w.max(1.0) * f, i.h.max(1.0) * f)
             })
             .collect()
     };
-    // Größtes zuerst, bei Gleichstand nach Kennung. So bleibt die Anordnung bei jedem Öffnen gleich.
+    // Largest first, ties by id. This keeps the arrangement the same every time it opens.
     let mut order: Vec<usize> = (0..items.len()).collect();
     let full = sizes(1.0);
     order.sort_by(|&a, &b| {
@@ -184,21 +184,21 @@ pub fn natural(items: &[Item], area: Rect, gap: f32, header: f32) -> Vec<Cell> {
             None => high = k,
         }
     }
-    // Bei extrem vielen Fenstern passt nur noch das Raster.
+    // With an extreme number of windows only the grid still fits.
     best.unwrap_or_else(|| grid(items, area, gap, header))
 }
 
-/// Kleinste Kantenlänge im Verhältnis zum größten Fenster
+/// Smallest edge length relative to the largest window
 const SMALLEST: f32 = 0.3;
 
-/// Legt die Fenster nacheinander an die schon liegenden an. None, wenn der Platz nicht reicht.
+/// Places the windows one after another next to those already placed. None if there is no room.
 fn pack(items: &[Item], sizes: &[(f32, f32)], order: &[usize], area: Rect, gap: f32, header: f32) -> Option<Vec<Cell>> {
     let mut placed: Vec<Rect> = Vec::with_capacity(items.len());
-    // Umgebendes Rechteck: links, oben, rechts, unten
+    // Bounding rectangle: left, top, right, bottom
     let mut bounds = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     let grow = |b: (f32, f32, f32, f32), r: &Rect| (b.0.min(r.x), b.1.min(r.y), b.2.max(r.x + r.w), b.3.max(r.y + r.h));
     for &i in order {
-        // Schmale Fenster bekommen eine Zelle, in die auch ein Titel passt.
+        // Narrow windows get a cell that also has room for a title.
         let (w, h) = (sizes[i].0.max(header * 4.0), sizes[i].1 + header);
         let at = |x, y| Rect { x, y, w, h };
         let mut best: Option<(f32, Rect)> = None;
@@ -242,7 +242,7 @@ fn pack(items: &[Item], sizes: &[(f32, f32)], order: &[usize], area: Rect, gap: 
         bounds = grow(bounds, &r);
         placed.push(r);
     }
-    // Das Ganze mittig auf die Fläche schieben
+    // Center the whole arrangement on the area
     let dx = area.x + (area.w - bounds.0 - bounds.2) / 2.0;
     let dy = area.y + (area.h - bounds.1 - bounds.3) / 2.0;
     let mut cells = vec![Cell::default(); items.len()];
@@ -262,7 +262,7 @@ pub enum Dir {
     Down,
 }
 
-/// Nächste Kachel in Pfeilrichtung, auch über Monitorgrenzen hinweg.
+/// Next tile in the direction of the arrow, across monitors too.
 pub fn navigate(cells: &[Rect], from: usize, dir: Dir) -> usize {
     let Some(start) = cells.get(from) else { return 0 };
     let (cx, cy) = start.center();
@@ -275,7 +275,7 @@ pub fn navigate(cells: &[Rect], from: usize, dir: Dir) -> usize {
             Dir::Up => (cy - y, (x - cx).abs()),
             Dir::Down => (y - cy, (x - cx).abs()),
         };
-        // Links und rechts bleiben in der Zeile, hoch und runter wechseln sie.
+        // Left and right stay in the row, up and down change it.
         let same_row = c.y < start.y + start.h && start.y < c.y + c.h;
         let ok = match dir {
             Dir::Left | Dir::Right => ahead > 1.0 && same_row,
@@ -286,7 +286,7 @@ pub fn navigate(cells: &[Rect], from: usize, dir: Dir) -> usize {
             best = (cost, i);
         }
     }
-    // Am Zeilenende weiter zur nächsten oder vorherigen Kachel
+    // At the end of a row, go on to the next or previous tile
     match dir {
         Dir::Right if best.1 == from => (from + 1) % cells.len(),
         Dir::Left if best.1 == from => (from + cells.len() - 1) % cells.len(),
@@ -294,7 +294,7 @@ pub fn navigate(cells: &[Rect], from: usize, dir: Dir) -> usize {
     }
 }
 
-/// Nächster Eintrag der Reihe nach, am Ende wieder von vorn
+/// Next entry in order, starting over at the end
 pub fn cycle(shown: &[usize], from: Option<usize>, back: bool) -> Option<usize> {
     let n = shown.len();
     match shown.iter().position(|&i| Some(i) == from) {
@@ -326,7 +326,7 @@ mod tests {
                 assert!(c.y >= AREA.y - 0.1 && c.y + c.h <= AREA.y + AREA.h + 0.1, "{n} {c:?}");
                 assert!(t.w > 0.0 && t.x >= c.x - 0.1 && t.y >= c.y + 30.0 - 0.1);
                 let k = sizes[i].w / sizes[i].h;
-                assert!((t.w / t.h / k - 1.0).abs() < 0.01, "Seitenverhältnis");
+                assert!((t.w / t.h / k - 1.0).abs() < 0.01, "aspect ratio");
                 for b in &g[..i] {
                     let b = b.cell;
                     let apart = c.x >= b.x + b.w - 0.1 || b.x >= c.x + c.w - 0.1 || c.y >= b.y + b.h - 0.1 || b.y >= c.y + c.h - 0.1;
@@ -341,18 +341,18 @@ mod tests {
     fn grown_stays_in_bounds_and_off_neighbours() {
         let bounds = Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 };
         let cell = |x, y, w, h| Cell { cell: Rect { x, y, w, h }, thumb: Rect { x, y: y + 36.0, w, h: h - 36.0 } };
-        // Genug Platz: genau 110 %, Mitte bleibt
+        // Enough room: exactly 110 %, the center stays
         let g = cell(400.0, 300.0, 200.0, 100.0).grown(1.1, bounds, 56.0);
         assert!((g.cell.w - 220.0).abs() < 0.01 && (g.cell.h - 110.0).abs() < 0.01);
         assert!((g.cell.center().0 - 500.0).abs() < 0.01 && (g.cell.center().1 - 350.0).abs() < 0.01);
         assert!((g.thumb.y - g.cell.y - 36.0 * 1.1).abs() < 0.01);
-        // Fast bildfüllend und in der Ecke: bleibt im Rahmen
+        // Almost full screen and in the corner: stays within the bounds
         for c in [cell(20.0, 10.0, 960.0, 780.0), cell(0.0, 0.0, 300.0, 200.0)] {
             let g = c.grown(1.1, bounds, 56.0).cell;
             assert!(g.x >= 0.0 && g.y >= 0.0 && g.x + g.w <= 1000.01 && g.y + g.h <= 800.01);
             assert!(g.w >= c.cell.w);
         }
-        // Breite Kachel: je Seite höchstens der Abstand
+        // Wide tile: at most the gap on each side
         let g = cell(1000.0, 100.0, 2000.0, 300.0).grown(1.1, Rect { w: 4000.0, ..bounds }, 56.0);
         assert!(1000.0 - g.cell.x < 56.0);
     }

@@ -4,6 +4,8 @@ Eine schnelle Fensterübersicht für Windows 11 nach dem Vorbild von KDE Plasma.
 
 [English version](README.md)
 
+> Die Oberfläche der App ist auf Englisch.
+
 ## Funktionen
 
 - Live-Vorschauen, die vom Desktop in die Übersicht gleiten und zurück
@@ -53,7 +55,7 @@ Die Einstellungen stehen im Menü des Symbols im Infobereich, gespeichert werden
 
 ## Datenschutz
 
-win-overview enthält keinen Netzwerkcode und keine Telemetrie. Es erkennt seine Kürzel über einen Tastatur-Hook und zeichnet nichts Getipptes auf. Gemerkte Fensterbilder bleiben im Arbeitsspeicher und kommen nie auf die Festplatte. Abschalten: Einstellungen > Erweitert > „Bilder merken“.
+win-overview enthält keinen Netzwerkcode und keine Telemetrie. Es erkennt seine Kürzel über einen Tastatur-Hook und zeichnet nichts Getipptes auf. Gemerkte Fensterbilder bleiben im Arbeitsspeicher und kommen nie auf die Festplatte. Abschalten: Settings > Advanced > Remember pictures.
 
 ## Selbst bauen
 

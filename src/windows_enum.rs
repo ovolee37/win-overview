@@ -1,4 +1,4 @@
-//! Liste der offenen Anwendungsfenster und ihrer Icons.
+//! List of the open application windows and their icons.
 
 use std::collections::HashMap;
 use windows::core::{w, Interface, Result, BOOL, HSTRING, PCWSTR, PWSTR};
@@ -17,16 +17,16 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct WindowInfo {
     pub hwnd: HWND,
     pub title: String,
-    /// Vollständiger Pfad des Programms, leer wenn nicht lesbar
+    /// Full path of the program, empty if it cannot be read
     pub exe: String,
-    /// Kennung der Anwendung. Web-Apps wie YouTube Music haben eine eigene, obwohl sie in Chrome laufen.
+    /// Id of the application. Web apps such as YouTube Music have their own although they run in Chrome.
     pub app: String,
     pub minimized: bool,
     pub monitor: HMONITOR,
-    /// Fensterrechteck samt unsichtbarem Rand und der sichtbare Rahmen darin
+    /// Window rectangle with its invisible border, and the visible frame within it
     pub outer: RECT,
     pub frame: RECT,
-    /// Lage auf dem Desktop, bei minimierten Fenstern die nach dem Wiederherstellen
+    /// Place on the desktop, for minimized windows the one after restoring
     pub place: RECT,
 }
 
@@ -36,7 +36,7 @@ impl WindowInfo {
         file.strip_suffix(".exe").unwrap_or(file)
     }
 
-    /// Jedes Suchwort muss im Titel oder Prozessnamen vorkommen.
+    /// Every search word must occur in the title or process name.
     pub fn matches(&self, search: &str) -> bool {
         let text = format!("{} {}", self.title, self.process_name()).to_lowercase();
         search.to_lowercase().split_whitespace().all(|w| text.contains(w))
@@ -66,7 +66,7 @@ fn exe_path(pid: u32) -> Option<String> {
     }
 }
 
-/// Store-Apps stecken in einem Rahmenfenster von ApplicationFrameHost; gesucht ist die App darin.
+/// Store apps sit inside a frame window of ApplicationFrameHost; this finds the app in it.
 fn real_pid(h: HWND, class: &str) -> u32 {
     let host = process_id(h);
     if class != "ApplicationFrameWindow" {
@@ -88,7 +88,7 @@ unsafe fn is_app_window(h: HWND) -> bool {
     if !forced && GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
         return false;
     }
-    // Angehaltene Store-Apps und Fenster anderer virtueller Desktops sind "cloaked".
+    // Suspended Store apps and windows on other virtual desktops are "cloaked".
     let mut cloaked = 0u32;
     let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
     cloaked == 0
@@ -100,7 +100,7 @@ unsafe fn app_id(h: HWND) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
-/// Sichtbarer Rahmen eines Fensters, None wenn es minimiert ist
+/// Visible frame of a window, None if it is minimized
 pub fn visible_frame(h: HWND) -> Option<RECT> {
     let mut f = RECT::default();
     let size = size_of::<RECT>() as u32;
@@ -150,7 +150,7 @@ unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> BOOL {
     true.into()
 }
 
-/// Alle Anwendungsfenster, zuletzt benutzte zuerst (Z-Reihenfolge).
+/// All application windows, most recently used first (Z order).
 pub fn enumerate(show_minimized: bool) -> Vec<WindowInfo> {
     let mut all: Vec<HWND> = Vec::with_capacity(512);
     let me = std::process::id();
@@ -165,15 +165,15 @@ pub fn enumerate(show_minimized: bool) -> Vec<WindowInfo> {
     }
 }
 
-/// Icon als vormultipliziertes BGRA-Bild
+/// Icon as a premultiplied BGRA picture
 pub struct Icon {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
 }
 
-/// Lädt Icons über WIC. Gehört in einen Hintergrund-Thread mit initialisiertem COM,
-/// denn Fenster und Shell antworten mitunter langsam.
+/// Loads icons through WIC. Belongs in a background thread with COM initialized, because
+/// windows and the shell sometimes answer slowly.
 pub struct IconLoader {
     pub wic: IWICImagingFactory,
 }
@@ -226,7 +226,7 @@ impl IconLoader {
     }
 }
 
-/// Das Icon gehört dem Fenster und darf nicht freigegeben werden.
+/// The icon belongs to the window and must not be released.
 unsafe fn window_icon(h: HWND) -> Option<HICON> {
     let ask = |kind: u32| {
         let mut r = 0usize;
@@ -240,7 +240,7 @@ unsafe fn window_icon(h: HWND) -> Option<HICON> {
     ask(ICON_BIG).or_else(|| class(GCLP_HICON)).or_else(|| ask(ICON_SMALL2)).or_else(|| class(GCLP_HICONSM))
 }
 
-/// UTF-16 mit Nullabschluss für Aufrufe, die einen PCWSTR brauchen
+/// Null-terminated UTF-16 for calls that need a PCWSTR
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -258,8 +258,8 @@ mod tests {
     fn search() {
         let w = WindowInfo {
             hwnd: HWND::default(),
-            title: "Überblick - Bericht".into(),
-            exe: r"C:\Programme\Editor.exe".into(),
+            title: "Übersicht - Report".into(),
+            exe: r"C:\Programs\Editor.exe".into(),
             app: String::new(),
             minimized: false,
             monitor: HMONITOR::default(),
@@ -268,9 +268,9 @@ mod tests {
             place: RECT::default(),
         };
         assert_eq!(w.process_name(), "Editor");
-        for hit in ["", "über", "BERICHT edit", "  editor "] {
+        for hit in ["", "über", "REPORT edit", "  editor "] {
             assert!(w.matches(hit), "{hit}");
         }
-        assert!(!w.matches("bericht firefox"));
+        assert!(!w.matches("report firefox"));
     }
 }

@@ -1,4 +1,4 @@
-//! Das geöffnete Overlay: ein Fenster je Monitor, DWM-Livevorschauen und Direct2D-Beschriftung.
+//! The open overlay: one window per monitor, live DWM previews and Direct2D labels.
 
 use crate::config::{LayoutMode, Config, MonitorMode, Sizes};
 use crate::hook::MAGIC;
@@ -24,31 +24,31 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 pub const CLASS: PCWSTR = w!("win_overview_surface");
 
-// Maße bei 100 % Skalierung
+// Dimensions at 100 % scaling
 const MARGIN: f32 = 48.0;
 const SEARCH_H: f32 = 40.0;
 const SEARCH_W: f32 = 420.0;
 
 pub const WHITE: u32 = 0xFFFFFF;
 
-/// Höhe der Titelzeile bei 100 % Skalierung
+/// Height of the title row at 100 % scaling
 fn header(cfg: &Config) -> f32 {
     if cfg.titles { cfg.title_size + 23.0 } else { 0.0 }
 }
 
-/// Knopf zum Schließen, rechts in der Titelzeile. Über der Vorschau ginge es nicht, die malt
-/// Windows über alles andere.
+/// Close button, on the right of the title row. It cannot go on the preview, because Windows
+/// draws that on top of everything else.
 fn close_button(c: &Cell, head: f32, scale: f32) -> Rect {
     let d = (26.0 * scale).min(head);
     Rect { x: c.thumb.x + c.thumb.w - d, y: c.cell.y + (head - d) / 2.0, w: d, h: d }
 }
 
-/// Bittet ein Fenster, sich zu schließen. Fragt das Programm nach ("Speichern?"), bleibt es offen.
+/// Asks a window to close. If the program asks back ("Save?"), it stays open.
 fn close_window(h: HWND) {
     let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
 }
 
-/// Was die Anwendung nach einer Eingabe tun soll
+/// What the application should do after an input
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     None,
@@ -56,7 +56,7 @@ pub enum Action {
     Activate(HWND),
 }
 
-/// Direct2D- und DirectWrite-Fabriken, sie bleiben über die ganze Laufzeit bestehen.
+/// Direct2D and DirectWrite factories, they live as long as the process.
 pub struct Graphics {
     pub d2d: ID2D1Factory,
     dw: IDWriteFactory,
@@ -75,7 +75,7 @@ impl Graphics {
     pub unsafe fn layout(&self, s: &str, font: PCWSTR, size: f32, bold: bool, w: f32, h: f32) -> Result<IDWriteTextLayout> {
         let weight = if bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
         let f = self.dw.CreateTextFormat(
-            font, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("de-de"),
+            font, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"),
         )?;
         f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
         f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
@@ -87,7 +87,7 @@ impl Graphics {
     }
 }
 
-/// Registrierte DWM-Vorschau, wird beim Verwerfen abgemeldet.
+/// Registered DWM preview, unregistered on drop.
 struct Thumbnail(isize);
 
 impl Thumbnail {
@@ -95,8 +95,8 @@ impl Thumbnail {
         unsafe { DwmRegisterThumbnail(dest, src).ok().map(Thumbnail) }
     }
 
-    /// Größe des Fensterbilds ohne unsichtbaren Rand. Windows behält das letzte Bild auch bei
-    /// minimierten Fenstern. (0, 0), wenn es keins gibt.
+    /// Size of the window picture without the invisible border. Windows keeps the last picture of
+    /// minimized windows too. (0, 0) if there is none.
     fn source_size(&self) -> (f32, f32) {
         let s = unsafe { DwmQueryThumbnailSourceSize(self.0) }.unwrap_or_default();
         (s.cx as f32, s.cy as f32)
@@ -140,17 +140,17 @@ impl Drop for Thumbnail {
     }
 }
 
-/// Bilder zu den Fenstern, nach Fensternummer
+/// Pictures for the windows, by window handle
 #[derive(Default)]
 pub struct Images {
     pub icons: HashMap<isize, Icon>,
-    /// Entpackte Bilder für Fenster, von denen Windows keins hat
+    /// Decoded pictures for windows that Windows has none of
     pub pictures: HashMap<isize, Icon>,
-    /// Größe der Fenster, zu denen es ein gemerktes Bild gibt
+    /// Size of the windows that have a remembered picture
     pub remembered: HashMap<isize, (f32, f32)>,
 }
 
-/// Overlay-Fenster eines Monitors, wird beim Verwerfen zerstört.
+/// Overlay window of one monitor, destroyed on drop.
 struct Surface {
     hwnd: HWND,
     monitor: HMONITOR,
@@ -174,8 +174,8 @@ pub unsafe fn set_attribute<T>(h: HWND, attr: DWMWINDOWATTRIBUTE, value: T) {
     let _ = DwmSetWindowAttribute(h, attr, &value as *const T as *const _, size_of::<T>() as u32);
 }
 
-/// Weichzeichner hinter dem Fenster. DWMWA_SYSTEMBACKDROP_TYPE zeigt bei randlosen Fenstern nur
-/// eine einfarbige Fläche, daher zuerst die undokumentierte, aber verbreitete Funktion aus user32.
+/// Blur behind the window. For borderless windows DWMWA_SYSTEMBACKDROP_TYPE only shows a plain
+/// area, so try the undocumented but widely used function from user32 first.
 unsafe fn enable_blur(h: HWND) -> Result<()> {
     #[repr(C)]
     struct AccentPolicy {
@@ -196,7 +196,7 @@ unsafe fn enable_blur(h: HWND) -> Result<()> {
 
     if let Some(f) = GetProcAddress(GetModuleHandleW(w!("user32.dll"))?, s!("SetWindowCompositionAttribute")) {
         let f: SetComposition = std::mem::transmute(f);
-        // Die Farbe braucht etwas Deckkraft, sonst schaltet Windows den Effekt ab.
+        // The color needs some opacity, otherwise Windows turns the effect off.
         let mut p = AccentPolicy { state: ACRYLIC_BLUR_BEHIND, flags: 0, color: 0x0100_0000, animation: 0 };
         let mut d = CompositionData { attribute: WCA_ACCENT_POLICY, data: &mut p, size: size_of::<AccentPolicy>() };
         if f(h, &mut d).as_bool() {
@@ -219,13 +219,13 @@ impl Surface {
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS, w!("Fensterübersicht"), WS_POPUP,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS, w!("Window overview"), WS_POPUP,
             r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(inst), None,
         )?;
         let s = Surface {
             hwnd, monitor, rect: r, work: mi.rcWork, scale: dpi as f32 / 96.0, target: None, icons: HashMap::new(), pictures: HashMap::new(),
         };
-        // Unsichtbar aufbauen und erst fertig gezeichnet einblenden
+        // Build it invisibly and only show it once it is fully drawn
         set_attribute(hwnd, DWMWA_CLOAK, BOOL(1));
         set_attribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, BOOL(1));
         if cfg.blur {
@@ -262,7 +262,7 @@ impl Surface {
         Ok(t)
     }
 
-    /// Fläche für das Raster in Fensterkoordinaten
+    /// Area for the grid in window coordinates
     fn area(&self) -> Rect {
         let (m, top) = (MARGIN * self.scale, (MARGIN + SEARCH_H) * self.scale);
         let (wa, r) = (self.work, self.rect);
@@ -274,13 +274,13 @@ impl Surface {
         }
     }
 
-    /// Kachel in ihrer momentanen Größe, wie sie auf dem Bildschirm steht
+    /// Tile at its current size, as it appears on the screen
     fn drawn(&self, t: &Tile, cfg: &Config) -> Option<Cell> {
         let c = t.cell?;
         if t.grow == 0.0 {
             return Some(c);
         }
-        // Bis knapp unter das Suchfeld und knapp an den Rand
+        // To just below the search box and close to the edge
         let (a, s) = (self.area(), self.scale);
         let (side, top, bottom) = ((MARGIN - 6.0) * s, 22.0 * s, (MARGIN * 0.7 - 6.0) * s);
         let bounds = Rect { x: a.x - side, y: a.y - top, w: a.w + 2.0 * side, h: a.h + top + bottom };
@@ -288,8 +288,8 @@ impl Surface {
         Some(c.grown(1.0 + (cfg.grow_size - 1.0) * eased, bounds, cfg.gap * s))
     }
 
-    /// Momentane Lage und Deckkraft der Vorschau. Beim Öffnen und Schließen (`e` unter 1) kommt sie
-    /// vom Platz des Fensters auf dem Desktop oder, wenn es minimiert ist, aus der Taskleiste.
+    /// Current position and opacity of the preview. While opening and closing (`e` below 1) it comes
+    /// from the window's place on the desktop or, if it is minimized, from the taskbar.
     fn preview(&self, t: &Tile, cfg: &Config, e: f32) -> Option<(Rect, f32)> {
         let to = self.drawn(t, cfg)?.thumb;
         if e >= 1.0 {
@@ -309,12 +309,12 @@ impl Surface {
     }
 }
 
-/// Den grauen Ersatz mit Symbol malt Windows immer mit höchstens 200 x 120 Punkten.
+/// Windows always draws the grey placeholder with an icon at no more than 200 x 120 points.
 fn is_placeholder(size: (f32, f32), place: (f32, f32), scale: f32) -> bool {
     size.0 <= 200.0 * scale + 2.0 && size.1 <= 120.0 * scale + 2.0 && place.0 > size.0 * 1.3
 }
 
-/// Schnell los, sanft ankommen
+/// Fast start, gentle arrival
 fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
@@ -323,11 +323,11 @@ struct Tile {
     win: WindowInfo,
     surface: usize,
     thumb: Option<Thumbnail>,
-    /// Größe des gemerkten Bilds, falls es eins gibt und Windows keins hat
+    /// Size of the remembered picture if there is one and Windows has none
     remembered: Option<(f32, f32)>,
-    /// Position im Overlay-Fenster, None solange durch die Suche ausgeblendet
+    /// Position in the overlay window, None while hidden by the search
     cell: Option<Cell>,
-    /// Fortschritt des Hover-Effekts von 0 (Ruhe) bis 1 (voll gewachsen)
+    /// Progress of the hover effect from 0 (at rest) to 1 (fully grown)
     grow: f32,
 }
 
@@ -335,7 +335,7 @@ impl Tile {
     fn aspect_size(&self, scale: f32) -> (f32, f32) {
         let f = self.win.frame;
         match &self.thumb {
-            // Das Fensterrechteck ist bei minimierten Fenstern nur ein Platzhalter.
+            // For minimized windows the window rectangle is only a placeholder.
             Some(t) if self.win.minimized => t.source_size(),
             Some(_) => ((f.right - f.left) as f32, (f.bottom - f.top) as f32),
             None => self.remembered.unwrap_or((320.0 * scale, 200.0 * scale)),
@@ -344,34 +344,34 @@ impl Tile {
 }
 
 pub struct Overlay {
-    // Reihenfolge wichtig: Vorschauen werden vor ihren Zielfenstern abgemeldet.
+    // The order matters: previews are unregistered before their target windows.
     tiles: Vec<Tile>,
     surfaces: Vec<Surface>,
     active: usize,
     previous: HWND,
-    /// Der Fokus wurde schon einmal zurückgeholt.
+    /// The focus has already been taken back once.
     reclaimed: bool,
     selected: Option<usize>,
-    /// Die Tastatur bestimmt, welche Kachel gewachsen ist, sonst die Maus.
+    /// The keyboard decides which tile has grown, otherwise the mouse.
     show_selected: bool,
     pressed: Option<usize>,
-    /// Der Zeiger liegt auf dem X der Kachel unter ihm.
+    /// The pointer is on the X of the tile below it.
     over_close: bool,
-    /// Gedrückt wurde auf dem X.
+    /// The press was on the X.
     pressed_close: bool,
-    /// Fenster unter dem Zeiger, seine Kachel wächst
+    /// Window under the pointer, its tile grows
     hover: Option<HWND>,
-    /// Fortschritt der Animation: beim Öffnen von 0 bis 1, beim Schließen zurück
+    /// Progress of the animation: from 0 to 1 while opening, back while closing
     opened: f32,
-    /// Die Fenster gleiten zurück, Eingaben gelten nicht mehr.
+    /// The windows are gliding back, input no longer counts.
     closing: bool,
-    /// Fenster, zu dem gewechselt wird
+    /// Window that is being switched to
     chosen: Option<HWND>,
-    /// Zeitpunkt des letzten Animationsschritts, None in Ruhe
+    /// Time of the last animation step, None at rest
     stepped: Option<Instant>,
     cursor: POINT,
     search: String,
-    /// Kachel, die das Mausrad gerade verändert, und die Zeigerposition dabei
+    /// Tile that the mouse wheel is changing, and where the pointer was
     zooming: Option<(HWND, POINT)>,
     remembered: HashMap<isize, (f32, f32)>,
     sizes: Sizes,
@@ -392,8 +392,8 @@ pub fn d2d(r: Rect) -> D2D_RECT_F {
     D2D_RECT_F { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
 }
 
-/// Holt ein Fenster nach vorn. Windows erlaubt das nur Prozessen mit der letzten Eingabe,
-/// daher vorher eine leere Mausbewegung senden.
+/// Brings a window to the front. Windows only allows this for the process with the last input,
+/// so send an empty mouse movement first.
 pub fn force_foreground(h: HWND) {
     unsafe {
         let nudge = INPUT {
@@ -415,7 +415,7 @@ pub fn force_foreground(h: HWND) {
     }
 }
 
-/// Lädt Grafiktreiber und Schriften einmal vorab, damit schon das erste Öffnen schnell ist.
+/// Loads the graphics driver and fonts once in advance so that even the first opening is fast.
 pub fn prewarm(g: &Graphics, cfg: &Config) -> Result<()> {
     unsafe {
         let mut s = Surface::new(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), cfg)?;
@@ -423,7 +423,7 @@ pub fn prewarm(g: &Graphics, cfg: &Config) -> Result<()> {
         let brush = rt.CreateSolidColorBrush(&color(WHITE, 1.0), None)?;
         rt.BeginDraw();
         for font in [w!("Segoe UI Variable Text"), w!("Segoe Fluent Icons")] {
-            let l = g.layout("Übersicht \u{E721}", font, 14.0 * s.scale, false, 400.0, 40.0)?;
+            let l = g.layout("Overview \u{E721}", font, 14.0 * s.scale, false, 400.0, 40.0)?;
             rt.DrawTextLayout(Vector2::default(), &l, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
         }
         rt.EndDraw(None, None)
@@ -471,11 +471,11 @@ impl Overlay {
                 sizes: sizes.clone(),
                 cfg: cfg.clone(),
             };
-            // Später angemeldete Vorschauen liegen oben. Von hinten nach vorn anmelden, damit die
-            // Fenster beim Öffnen übereinander liegen wie auf dem Desktop.
+            // Previews registered later are on top. Register from back to front so that the windows
+            // overlap while opening just as on the desktop.
             o.tiles = enumerate(cfg.show_minimized).into_iter().rev().map(|w| o.tile(w)).collect();
             o.tiles.reverse();
-            // Wie bei Alt+Tab ist das zuvor benutzte Fenster vorgewählt.
+            // As with Alt+Tab, the previously used window is preselected.
             let front = o.tiles.first().is_some_and(|t| t.win.hwnd == previous);
             o.selected = match o.tiles.len() {
                 0 => None,
@@ -495,8 +495,8 @@ impl Overlay {
         }
     }
 
-    /// Dieselbe Übersicht für geänderte Monitore, mit Auswahl und Suche, ohne Animation.
-    /// `self` erst danach verwerfen, sonst fiele der Fokus dazwischen an ein anderes Fenster.
+    /// The same overview for changed monitors, with selection and search, without animation.
+    /// Drop `self` only afterwards, otherwise the focus would go to another window in between.
     pub fn rebuilt(&self, g: &Graphics, images: &Images) -> Result<Overlay> {
         let still = Config { open_time: 0.0, ..self.cfg.clone() };
         let mut o = Overlay::open(g, &still, &self.sizes, images)?;
@@ -518,8 +518,8 @@ impl Overlay {
                 self.surfaces.iter().position(|s| s.monitor == win.monitor).unwrap_or(self.active)
             }
         };
-        // Minimiert gestartete Fenster wurden noch nie gezeichnet, und von manchen hat Windows das
-        // Bild verworfen. Sie zeigen das gemerkte Bild oder eine Karte mit Icon.
+        // Windows that started minimized were never drawn, and Windows has discarded the picture of
+        // some others. They show the remembered picture or a card with an icon.
         let o = win.outer;
         let icon_height = if win.minimized { (o.bottom - o.top) as f32 } else { 0.0 };
         let scale = self.surfaces[surface].scale;
@@ -532,7 +532,7 @@ impl Overlay {
         Tile { win, surface, thumb, remembered, cell: None, grow: 0.0 }
     }
 
-    /// Fenster ohne Bild von Windows, zu denen es ein gemerktes gibt
+    /// Windows without a picture from Windows that have a remembered one
     pub fn wanted(&self) -> Vec<isize> {
         self.tiles.iter().filter(|t| t.remembered.is_some()).map(|t| t.win.hwnd.0 as isize).collect()
     }
@@ -545,10 +545,10 @@ impl Overlay {
         &self.sizes
     }
 
-    /// Mausrad: vergrößert oder verkleinert die Anwendung unter dem Zeiger.
+    /// Mouse wheel: enlarges or shrinks the application under the pointer.
     pub fn wheel(&mut self, p: POINT, steps: f32) {
-        // Beim Umordnen kann eine andere Kachel unter den Zeiger rutschen. Solange er
-        // stillsteht, bleibt deshalb die zuerst getroffene gemeint.
+        // Rearranging can move another tile under the pointer. As long as the pointer stays still,
+        // the tile that was hit first is therefore the one that is meant.
         let same = self.zooming.filter(|z| z.1 == p).map(|z| z.0);
         let target = same.or_else(|| {
             let s = self.surfaces.iter().find(|s| {
@@ -568,7 +568,7 @@ impl Overlay {
         self.previous
     }
 
-    /// Alle Fenster mit Programmpfad, für das Laden der Icons
+    /// All windows with their program path, for loading the icons
     pub fn windows(&self) -> impl Iterator<Item = (HWND, &str)> {
         self.tiles.iter().map(|t| (t.win.hwnd, t.win.exe.as_str()))
     }
@@ -620,7 +620,7 @@ impl Overlay {
         }
     }
 
-    /// Gleicht regelmäßig mit den offenen Fenstern ab. Gibt true zurück, wenn sich etwas geändert hat.
+    /// Regularly syncs with the open windows. Returns true if something has changed.
     pub fn refresh(&mut self) -> bool {
         let mut now = enumerate(self.cfg.show_minimized);
         let window = |i: Option<usize>| i.and_then(|i| self.tiles.get(i)).map(|t| t.win.hwnd);
@@ -650,7 +650,7 @@ impl Overlay {
             let find = |h: Option<HWND>| h.and_then(|h| self.tiles.iter().position(|t| t.win.hwnd == h));
             let before = self.selected;
             [self.selected, self.pressed] = marks.map(find);
-            // Das gewählte Fenster ist zu: weiter mit dem, das nachgerückt ist
+            // The selected window is closed: go on with the one that took its place
             if self.show_selected && self.selected.is_none() && !self.tiles.is_empty() {
                 self.selected = before.map(|i| i.min(self.tiles.len() - 1));
             }
@@ -666,9 +666,9 @@ impl Overlay {
         }
     }
 
-    /// Wie bei Alt+Tab: weiter zum nächsten Fenster, das zuletzt benutzte zuerst.
+    /// As with Alt+Tab: on to the next window, the most recently used first.
     pub fn next(&mut self, back: bool) -> Action {
-        // Die Vorauswahl war noch unsichtbar, der erste Druck zeigt sie.
+        // The preselection was still invisible, the first press shows it.
         if std::mem::replace(&mut self.show_selected, true) {
             let shown: Vec<usize> = (0..self.tiles.len()).filter(|&i| self.tiles[i].cell.is_some()).collect();
             self.selected = cycle(&shown, self.selected, back);
@@ -677,7 +677,7 @@ impl Overlay {
     }
 
     pub fn key(&mut self, vk: u16) -> Action {
-        // Strg mit Plus, Minus oder 0 ändert die Größe der gewählten Anwendung.
+        // Ctrl with plus, minus or 0 changes the size of the selected application.
         if unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 {
             if let Some(app) = self.selected.and_then(|s| self.tiles.get(s)).map(|t| t.win.app.clone()) {
                 let known = matches!(VIRTUAL_KEY(vk), VK_ADD | VK_OEM_PLUS | VK_SUBTRACT | VK_OEM_MINUS | VK_0 | VK_NUMPAD0);
@@ -700,7 +700,7 @@ impl Overlay {
                 let hovered = self.tiles.iter().position(|t| Some(t.win.hwnd) == self.hover);
                 match if self.show_selected { self.selected } else { hovered } {
                     Some(i) => close_window(self.tiles[i].win.hwnd),
-                    // Nichts ist hervorgehoben: erst zeigen, welches Fenster gemeint ist
+                    // Nothing is highlighted: first show which window is meant
                     None => self.show_selected = true,
                 }
                 return Action::None;
@@ -711,11 +711,11 @@ impl Overlay {
             VK_DOWN => Dir::Down,
             _ => return Action::None,
         };
-        // Der erste Pfeildruck zeigt nur, wo die Auswahl steht.
+        // The first arrow press only shows where the selection is.
         if !std::mem::replace(&mut self.show_selected, true) {
             return Action::None;
         }
-        // Bildschirmkoordinaten, damit die Pfeile auch den Monitor wechseln
+        // Screen coordinates, so that the arrows can change monitors too
         let shown: Vec<(usize, Rect)> = self
             .tiles
             .iter()
@@ -732,11 +732,11 @@ impl Overlay {
         Action::None
     }
 
-    /// Zeichen für die Live-Suche
+    /// Characters for the live search
     pub fn char(&mut self, c: char) {
         match c {
             '\u{8}' => drop(self.search.pop()),
-            '\u{7f}' => self.search.clear(), // Strg+Rücktaste
+            '\u{7f}' => self.search.clear(), // Ctrl+Backspace
             c if !c.is_control() => self.search.push(c),
             _ => return,
         }
@@ -753,35 +753,35 @@ impl Overlay {
         })
     }
 
-    /// Zeigt diese Kachel gerade das X?
+    /// Is this tile showing the X right now?
     fn shows_close(&self, t: &Tile) -> bool {
         self.cfg.titles && !self.closing && !self.show_selected && self.hover == Some(t.win.hwnd)
     }
 
-    /// Liegt der Punkt auf dem sichtbaren X der Kachel?
+    /// Is the point on the visible X of the tile?
     fn on_close(&self, tile: Option<usize>, x: f32, y: f32) -> bool {
         let Some(t) = tile.map(|i| &self.tiles[i]).filter(|t| self.shows_close(t)) else { return false };
         let s = &self.surfaces[t.surface];
         let (Some(rest), Some(now)) = (t.cell, s.drawn(t, &self.cfg)) else { return false };
-        // Zurückrechnen auf die Ruhegröße, in der gezeichnet wird
+        // Convert back to the size at rest, in which it is drawn
         let k = now.cell.w / rest.cell.w.max(1.0);
         let (x, y) = (rest.cell.x + (x - now.cell.x) / k, rest.cell.y + (y - now.cell.y) / k);
         close_button(&rest, header(&self.cfg) * s.scale, s.scale).contains(x, y)
     }
 
-    /// Merkt sich die Kachel unter dem Zeiger und beendet die Größenanzeige nach dem Mausrad.
-    /// Gibt true zurück, wenn neu gezeichnet werden muss.
+    /// Remembers the tile under the pointer and ends the size display after using the mouse wheel.
+    /// Returns true if a redraw is needed.
     pub fn mouse_move(&mut self, h: HWND, x: f32, y: f32) -> bool {
         if self.closing {
             return false;
         }
-        // Windows schickt auch ohne Bewegung eine Nachricht, wenn das Overlay unter dem Zeiger erscheint.
+        // Windows sends a message without movement too when the overlay appears under the pointer.
         let mut p = POINT::default();
         let _ = unsafe { GetCursorPos(&mut p) };
         if p == self.cursor {
             return false;
         }
-        // Ein Wackeln am Tisch soll die Auswahl per Tastatur nicht aufheben.
+        // A bump against the desk should not cancel the keyboard selection.
         if self.show_selected && (p.x - self.cursor.x).abs().max((p.y - self.cursor.y).abs()) < 12 {
             return false;
         }
@@ -789,18 +789,18 @@ impl Overlay {
         let tile = self.hit(h, x, y);
         let before = (self.hover, self.over_close, self.show_selected);
         self.hover = tile.map(|i| self.tiles[i].win.hwnd);
-        // Die gewachsene Kachel ist immer auch die, die Enter öffnet.
+        // The grown tile is always the one that Enter opens.
         if self.cfg.grow && tile.is_some() {
             self.selected = tile;
             self.show_selected = false;
         }
-        // Ohne Vergrößern zählt trotzdem die Maus, sobald sie auf einer Kachel liegt.
+        // Without growing, the mouse still counts as soon as it is on a tile.
         self.show_selected &= tile.is_none();
         self.over_close = self.on_close(tile, x, y);
         self.zooming.take().is_some() | (before != (self.hover, self.over_close, self.show_selected))
     }
 
-    /// Wie weit die Kacheln auf dem Weg vom Desktop zur Übersicht sind, 0 bis 1
+    /// How far the tiles are on their way from the desktop to the overview, 0 to 1
     fn eased(&self) -> f32 {
         if self.closing { self.opened.powi(3) } else { ease_out(self.opened) }
     }
@@ -809,13 +809,13 @@ impl Overlay {
         self.closing
     }
 
-    /// Lässt die Fenster zurückgleiten, `chosen` liegt dabei oben. Den Fokus hat dann schon das
-    /// Zielfenster. Gibt false zurück, wenn die Animation abgeschaltet ist.
+    /// Lets the windows glide back, with `chosen` on top. The target window already has the focus
+    /// by then. Returns false if the animation is turned off.
     pub fn start_closing(&mut self, chosen: Option<HWND>) -> bool {
         if self.cfg.open_time <= 0.0 {
             return false;
         }
-        // Ohne Sprung weiter, auch wenn das Öffnen noch läuft
+        // Continue without a jump, even if the opening is still in progress
         (self.opened, self.closing) = (self.eased().cbrt(), true);
         (self.chosen, self.stepped) = (chosen, None);
         if let Some(i) = self.tiles.iter().position(|t| Some(t.win.hwnd) == chosen) {
@@ -824,7 +824,7 @@ impl Overlay {
             if t.win.minimized {
                 (t.win.minimized, t.win.frame) = (false, t.win.place);
             }
-            // Zuletzt angemeldete Vorschauen liegen oben. Die alte erst danach abmelden.
+            // Previews registered last are on top. Unregister the old one only afterwards.
             let s = &self.surfaces[t.surface];
             if let (Some(_), Some(p)) = (&t.thumb, s.preview(t, &self.cfg, e)) {
                 if let Some(new) = Thumbnail::new(s.hwnd, t.win.hwnd) {
@@ -836,7 +836,7 @@ impl Overlay {
         true
     }
 
-    /// Ist die Animation beim Schließen durch?
+    /// Has the closing animation finished?
     pub fn closed(&self) -> bool {
         self.closing && self.opened <= 0.0
     }
@@ -853,22 +853,22 @@ impl Overlay {
         if big { 1.0 } else { 0.0 }
     }
 
-    /// Wächst oder schrumpft gerade eine Kachel?
+    /// Is a tile growing or shrinking right now?
     pub fn animating(&self) -> bool {
         self.closing || self.opened < 1.0 || (0..self.tiles.len()).any(|i| self.tiles[i].grow != self.goal(i))
     }
 
-    /// Ein Animationsschritt: bewegt die Kacheln und zeichnet nur die betroffenen Monitore neu.
+    /// One animation step: moves the tiles and redraws only the monitors affected.
     pub fn animate(&mut self, g: &Graphics, images: &Images) {
         let now = Instant::now();
-        // Nach einem Hänger lieber langsamer weiter als mit einem Sprung
+        // After a hang, rather continue more slowly than with a jump
         let passed = self.stepped.map_or(0.0, |t| (now - t).as_secs_f32().min(0.05));
         let step = passed / self.cfg.grow_time.max(0.001);
         let moving = self.closing || self.opened < 1.0;
         let part = passed / self.cfg.open_time.max(0.001);
         self.opened = (self.opened + if self.closing { -part } else { part }).clamp(0.0, 1.0);
         if let Some(t) = self.tiles.iter_mut().find(|t| self.closing && Some(t.win.hwnd) == self.chosen) {
-            // Ein minimiertes Fenster steht erst nach dem Wiederherstellen an seinem endgültigen Platz.
+            // A minimized window only reaches its final place after it has been restored.
             if let Some(f) = visible_frame(t.win.hwnd) {
                 t.win.frame = f;
             }
@@ -908,7 +908,7 @@ impl Overlay {
                 close_window(self.tiles[i].win.hwnd);
                 Action::None
             }
-            // Auf dem X gedrückt und daneben losgelassen: doch nicht schließen
+            // Pressed on the X and released next to it: do not close after all
             Some(_) if self.pressed_close => Action::None,
             Some(i) => Action::Activate(self.tiles[i].win.hwnd),
             None if middle => Action::None,
@@ -916,8 +916,8 @@ impl Overlay {
         }
     }
 
-    /// Spiele im exklusiven Vollbild minimieren sich kurz nach dem Öffnen selbst, und Windows gibt den
-    /// Fokus dann irgendeinem Fenster. Holt ihn in diesem Fall einmal zurück.
+    /// Games in exclusive fullscreen minimize themselves shortly after the overview opens, and Windows
+    /// then gives the focus to some other window. In that case this takes it back once.
     pub fn reclaim_focus(&mut self) -> bool {
         if self.reclaimed || !unsafe { IsIconic(self.previous) }.as_bool() {
             return false;
@@ -927,7 +927,7 @@ impl Overlay {
         self.has_focus()
     }
 
-    /// Hat gerade eines unserer Fenster den Fokus?
+    /// Does one of our windows have the focus right now?
     pub fn has_focus(&self) -> bool {
         process_id(unsafe { GetForegroundWindow() }) == std::process::id()
     }
@@ -940,7 +940,7 @@ impl Overlay {
 
     fn draw_one(&mut self, i: usize, g: &Graphics, images: &Images) {
         if unsafe { self.draw_surface(i, g, images) }.is_err() {
-            // Grafikgerät verloren: einmal mit neuem Ziel wiederholen
+            // Graphics device lost: retry once with a new target
             self.surfaces[i].target = None;
             let _ = unsafe { self.draw_surface(i, g, images) };
         }
@@ -948,7 +948,7 @@ impl Overlay {
 
     unsafe fn draw_surface(&mut self, index: usize, g: &Graphics, images: &Images) -> Result<()> {
         let rt = self.surfaces[index].target(g)?;
-        // Abdunklung und Titel blenden mit ein und aus.
+        // The dimming and the titles fade in and out too.
         let fade = self.eased();
         let surface = &mut self.surfaces[index];
         let s = surface.scale;
@@ -967,7 +967,7 @@ impl Overlay {
 
         for t in &self.tiles {
             let (true, Some(Cell { cell, thumb })) = (t.surface == index, t.cell) else { continue };
-            // Alles in Ruhegröße zeichnen und als Ganzes auf die momentane Größe abbilden
+            // Draw everything at its size at rest and map it to the current size as a whole
             let now = surface.drawn(t, &self.cfg).map_or(cell, |c| c.cell);
             let k = now.w / cell.w.max(1.0);
             rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: now.x - cell.x * k, M32: now.y - cell.y * k });
@@ -994,14 +994,14 @@ impl Overlay {
                 }
             };
 
-            // Titelzeile: Icon und Titel zusammen mittig über der Vorschau
+            // Title row: icon and title centered together above the preview
             let (head, size, pad) = (header(&self.cfg) * s, (self.cfg.title_size + 7.0) * s, 8.0 * s);
             if self.cfg.titles {
                 let zooming = self.zooming.is_some_and(|z| z.0 == t.win.hwnd);
                 let room = cell.w - size - pad;
                 let percent = (self.sizes.get(&t.win.app) * 100.0).round();
                 let text = if zooming && percent != 100.0 {
-                    format!("{percent} % · {}", t.win.title)
+                    format!("{percent}% · {}", t.win.title)
                 } else {
                     t.win.title.clone()
                 };
@@ -1053,14 +1053,14 @@ impl Overlay {
             let glyph = g.layout("\u{E721}", symbols, 14.0 * s, false, 20.0 * s, pill.h)?;
             rt.DrawTextLayout(Vector2 { X: pill.x + 16.0 * s, Y: pill.y }, &glyph, paint(WHITE, 0.7), D2D1_DRAW_TEXT_OPTIONS_NONE);
             let (text, alpha) = match self.search.as_str() {
-                "" => ("Tippen, um Fenster zu suchen", 0.55),
+                "" => ("Type to search windows", 0.55),
                 s => (s, 1.0),
             };
             let l = g.layout(text, font, 14.0 * s, false, pill.w - 60.0 * s, pill.h)?;
             rt.DrawTextLayout(Vector2 { X: pill.x + 44.0 * s, Y: pill.y }, &l, paint(WHITE, alpha), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if index == self.active && self.tiles.iter().all(|t| t.cell.is_none()) {
-            let msg = if self.search.is_empty() { "Keine offenen Fenster" } else { "Keine Treffer" };
+            let msg = if self.search.is_empty() { "No open windows" } else { "No matches" };
             let l = g.layout(msg, font, 22.0 * s, false, area.w, area.h)?;
             l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             rt.DrawTextLayout(Vector2 { X: area.x, Y: area.y }, &l, paint(WHITE, 0.7), D2D1_DRAW_TEXT_OPTIONS_NONE);
@@ -1079,7 +1079,7 @@ mod tests {
         let b = close_button(&c, 54.0, 1.5);
         assert_eq!((b.x + b.w, b.w, b.h), (480.0, 39.0, 39.0));
         assert!(b.y >= 50.0 && b.y + b.h <= 104.0);
-        // Bei kleiner Schrift passt er sich der Zeile an.
+        // With a small font it adapts to the row.
         assert_eq!(close_button(&c, 20.0, 1.5).h, 20.0);
     }
 

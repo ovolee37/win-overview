@@ -1,5 +1,5 @@
-//! Einstellungsfenster, mit Direct2D gezeichnet. Es existiert nur, solange es offen ist.
-//! Änderungen landen sofort in der Konfiguration und gelten beim nächsten Öffnen der Übersicht.
+//! Settings window, drawn with Direct2D. It only exists while it is open.
+//! Changes go straight into the configuration and apply the next time the overview opens.
 
 use crate::config::{Config, LayoutMode, MonitorMode, Sizes};
 use crate::layout::Rect;
@@ -20,7 +20,7 @@ use windows_numerics::Vector2;
 
 pub const CLASS: PCWSTR = w!("win_overview_settings");
 
-// Maße bei 100 % Skalierung
+// Dimensions at 100 % scaling
 const W: f32 = 760.0;
 const H: f32 = 520.0;
 const SIDE: f32 = 190.0;
@@ -35,16 +35,16 @@ const BACK: u32 = 0x15181B;
 const SIDEBAR: u32 = 0x1C2024;
 const COLORS: [u32; 7] = [0x3DAEE9, 0x7C6CF2, 0xE05CB0, 0xDA4453, 0xF08A3C, 0xE8C33A, 0x3FBF7F];
 
-/// Was die Anwendung nach einer Eingabe tun soll
+/// What the application should do after an input
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     None,
-    /// Wert geändert, aber der Regler wird noch gezogen
+    /// Value changed, but the slider is still being dragged
     Redraw,
-    /// Konfiguration übernehmen und speichern
+    /// Apply and save the configuration
     Changed,
     Autostart(bool),
-    /// Aufnahme eines Kürzels beginnen oder abbrechen
+    /// Start or cancel recording a shortcut
     Record(bool),
     PickColor,
     ResetSizes,
@@ -83,39 +83,39 @@ enum Id {
 }
 
 const PAGES: [(&str, &str, &[Id]); 4] = [
-    ("Allgemein", "\u{E713}", &[Id::Hotkey, Id::Fallback, Id::AltTab, Id::Autostart, Id::Monitors, Id::Minimized]),
-    ("Aussehen", "\u{E790}", &[Id::Layout, Id::Gap, Id::Titles, Id::TitleSize, Id::Search, Id::Accent]),
-    ("Effekte", "\u{E794}", &[Id::Blur, Id::Dim, Id::OpenTime, Id::Grow, Id::GrowSize, Id::GrowTime]),
-    ("Erweitert", "\u{E90F}", &[Id::Release, Id::Snapshots, Id::Sizes, Id::Defaults, Id::File, Id::Reload]),
+    ("General", "\u{E713}", &[Id::Hotkey, Id::Fallback, Id::AltTab, Id::Autostart, Id::Monitors, Id::Minimized]),
+    ("Appearance", "\u{E790}", &[Id::Layout, Id::Gap, Id::Titles, Id::TitleSize, Id::Search, Id::Accent]),
+    ("Effects", "\u{E794}", &[Id::Blur, Id::Dim, Id::OpenTime, Id::Grow, Id::GrowSize, Id::GrowTime]),
+    ("Advanced", "\u{E90F}", &[Id::Release, Id::Snapshots, Id::Sizes, Id::Defaults, Id::File, Id::Reload]),
 ];
 
 impl Id {
     fn text(self) -> (&'static str, &'static str) {
         match self {
-            Id::Hotkey => ("Tastenkürzel", "Öffnet die Übersicht, Tab wählt weiter"),
-            Id::Fallback => ("Zweites Kürzel", "Zusätzlich, darf leer bleiben"),
-            Id::AltTab => ("Alt+Tab abschalten", "Den Fensterwechsel von Windows sperren"),
-            Id::Autostart => ("Mit Windows starten", "Startet bei der Anmeldung"),
-            Id::Monitors => ("Mehrere Monitore", "Wo die Fenster erscheinen"),
-            Id::Minimized => ("Minimierte Fenster", "Mit ihrem letzten Bild anzeigen"),
-            Id::Layout => ("Anordnung", "Echte Größen oder gleichmäßige Zeilen"),
-            Id::Gap => ("Abstand", "Platz zwischen den Fenstern"),
-            Id::Titles => ("Titel anzeigen", "Symbol und Name über jedem Fenster"),
-            Id::TitleSize => ("Titelgröße", "Schriftgröße der Fenstertitel"),
-            Id::Search => ("Suchfeld", "Tippen sucht auch, wenn es aus ist"),
-            Id::Accent => ("Akzentfarbe", "Für Suchfeld und Einstellungen"),
-            Id::Blur => ("Weichzeichner", "Unscharfer Hintergrund statt einfarbig"),
-            Id::Dim => ("Abdunklung", "Wie dunkel der Hintergrund wird"),
-            Id::OpenTime => ("Öffnen und Schließen", "Fenster gleiten hin und zurück"),
-            Id::Grow => ("Vergrößern unter der Maus", "Hover-Effekt \u{201E}Grow\u{201C}"),
-            Id::GrowSize => ("Stärke", "Für Maus und Tab, durch Abstand begrenzt"),
-            Id::GrowTime => ("Dauer", "Zeit bis zur vollen Größe"),
-            Id::Release => ("Speicher freigeben", "Nach so langer Pause, 0 = nie"),
-            Id::Snapshots => ("Bilder merken", "Für minimierte Fenster, ohne Dateien"),
-            Id::Sizes => ("Fenstergrößen", "Mit dem Mausrad geänderte Größen"),
-            Id::Defaults => ("Standardwerte", "Setzt alle Einstellungen zurück"),
-            Id::File => ("Konfigurationsdatei", "Im Editor öffnen"),
-            Id::Reload => ("Datei neu laden", "Nach Änderungen im Editor"),
+            Id::Hotkey => ("Shortcut", "Opens the overview, Tab steps on"),
+            Id::Fallback => ("Second shortcut", "Additional, may stay empty"),
+            Id::AltTab => ("Disable Alt+Tab", "Block the window switcher of Windows"),
+            Id::Autostart => ("Start with Windows", "Starts when you sign in"),
+            Id::Monitors => ("Multiple monitors", "Where the windows appear"),
+            Id::Minimized => ("Minimized windows", "Show them with their last picture"),
+            Id::Layout => ("Layout", "True sizes or even rows"),
+            Id::Gap => ("Gap", "Space between the windows"),
+            Id::Titles => ("Show titles", "Icon and name above every window"),
+            Id::TitleSize => ("Title size", "Font size of the window titles"),
+            Id::Search => ("Search box", "Typing searches even when it is off"),
+            Id::Accent => ("Accent color", "For the search box and settings"),
+            Id::Blur => ("Blur", "Blurred background instead of a plain one"),
+            Id::Dim => ("Dimming", "How dark the background gets"),
+            Id::OpenTime => ("Opening and closing", "Windows glide there and back"),
+            Id::Grow => ("Grow under the mouse", "Hover effect"),
+            Id::GrowSize => ("Strength", "For mouse and Tab, limited by the gap"),
+            Id::GrowTime => ("Duration", "Time to reach full size"),
+            Id::Release => ("Release memory", "After a pause this long, 0 = never"),
+            Id::Snapshots => ("Remember pictures", "For minimized windows, without files"),
+            Id::Sizes => ("Window sizes", "Sizes changed with the mouse wheel"),
+            Id::Defaults => ("Defaults", "Resets all settings"),
+            Id::File => ("Configuration file", "Open in Notepad"),
+            Id::Reload => ("Reload file", "After changes in Notepad"),
         }
     }
 
@@ -132,7 +132,7 @@ impl Id {
         })
     }
 
-    /// Wert, Bereich und Schrittweite eines Reglers
+    /// Value, range and step size of a slider
     fn slider(self, c: &mut Config) -> Option<(&mut f32, (f32, f32), f32)> {
         Some(match self {
             Id::Gap => (&mut c.gap, Config::GAP, 4.0),
@@ -148,8 +148,8 @@ impl Id {
 
     fn choice(self, c: &Config) -> Option<([&'static str; 2], usize)> {
         match self {
-            Id::Monitors => Some((["Je Monitor", "Nur aktiver"], (c.monitor_mode == MonitorMode::Active) as usize)),
-            Id::Layout => Some((["Natürlich", "Raster"], (c.layout == LayoutMode::Grid) as usize)),
+            Id::Monitors => Some((["Per monitor", "Active only"], (c.monitor_mode == MonitorMode::Active) as usize)),
+            Id::Layout => Some((["Natural", "Grid"], (c.layout == LayoutMode::Grid) as usize)),
             _ => None,
         }
     }
@@ -172,32 +172,32 @@ impl Id {
 
     fn format(self, v: f32) -> String {
         match self {
-            Id::Dim | Id::GrowSize => format!("{:.0} %", v * 100.0),
-            Id::Release if v == 0.0 => "Nie".into(),
+            Id::Dim | Id::GrowSize => format!("{:.0}%", v * 100.0),
+            Id::Release if v == 0.0 => "Never".into(),
             Id::Release if v < 60.0 => format!("{v:.0} s"),
-            Id::Release => format!("{} min", v / 60.0).replace('.', ","),
-            Id::OpenTime if v == 0.0 => "Aus".into(),
-            Id::OpenTime | Id::GrowTime => format!("{v:.2} s").replace('.', ","),
+            Id::Release => format!("{} min", v / 60.0),
+            Id::OpenTime if v == 0.0 => "Off".into(),
+            Id::OpenTime | Id::GrowTime => format!("{v:.2} s"),
             _ => format!("{v:.0} px"),
         }
     }
 }
 
-/// Rastet auf Schritte ein und bleibt im Bereich.
+/// Snaps to steps and stays within the range.
 fn snap(v: f32, (min, max): (f32, f32), step: f32) -> f32 {
     let v = (min + ((v - min) / step).round() * step).clamp(min, max);
     (v * 1000.0).round() / 1000.0
 }
 
-/// Kürzel mit deutschen Tastennamen
+/// Shortcut for display, with spaces around the plus signs
 fn key_label(s: &str) -> String {
     if s.trim().is_empty() {
-        return "Keins".into();
+        return "None".into();
     }
     let name = |p: &str| match p.trim().to_ascii_uppercase().as_str() {
-        "CTRL" => "Strg".to_string(),
-        "SHIFT" => "Umschalt".to_string(),
-        "SPACE" => "Leertaste".to_string(),
+        "CTRL" => "Ctrl".to_string(),
+        "SHIFT" => "Shift".to_string(),
+        "SPACE" => "Space".to_string(),
         _ => p.trim().to_string(),
     };
     s.split('+').map(name).collect::<Vec<_>>().join(" + ")
@@ -217,15 +217,15 @@ pub struct Settings {
     target: Option<ID2D1HwndRenderTarget>,
     page: usize,
     focus: usize,
-    /// Der Fokusrahmen erscheint erst, wenn die Tastatur benutzt wird.
+    /// The focus frame only appears once the keyboard is used.
     show_focus: bool,
     hot: Hot,
     drag: Option<Id>,
     recording: Option<Id>,
-    /// Knopf, der auf den bestätigenden zweiten Klick wartet
+    /// Button waiting for the second click that confirms it
     confirm: Option<Id>,
     pub autostart: bool,
-    /// Hinweis am unteren Rand, `true` bei Fehlern
+    /// Note at the bottom edge, `true` for errors
     pub note: Option<(String, bool)>,
 }
 
@@ -256,10 +256,10 @@ impl Settings {
             let (x, y) = ((a.left + a.right - w) / 2, ((a.top + a.bottom - h) / 2).max(a.top));
             let inst: HINSTANCE = GetModuleHandleW(None)?.into();
             let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0), CLASS, w!("Fensterübersicht – Einstellungen"), style, x, y, w, h, None, None, Some(inst), None,
+                WINDOW_EX_STYLE(0), CLASS, w!("Window overview – Settings"), style, x, y, w, h, None, None, Some(inst), None,
             )?;
             set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, BOOL(1));
-            // COLORREF ist 0x00BBGGRR
+            // COLORREF is 0x00BBGGRR
             set_attribute(hwnd, DWMWA_CAPTION_COLOR, (BACK & 0xFF) << 16 | BACK & 0xFF00 | BACK >> 16);
             Ok(Settings {
                 hwnd,
@@ -311,7 +311,7 @@ impl Settings {
         Rect { x: 10.0, y: H - 54.0, w: SIDE - 20.0, h: 36.0 }
     }
 
-    /// Bedienelement von 32 Punkten Höhe am rechten Rand der Zeile
+    /// Control with a height of 32 points at the right edge of the row
     fn control(i: usize, w: f32) -> Rect {
         let r = Self::row(i);
         Rect { x: r.x + r.w - w, y: r.y + (ROW - 32.0) / 2.0, w, h: 32.0 }
@@ -361,7 +361,7 @@ impl Settings {
     pub fn press(&mut self, x: f32, y: f32, c: &mut Config) -> Event {
         let (x, y) = (x / self.scale, y / self.scale);
         self.show_focus = false;
-        // Der Klick beendet nur die Aufnahme.
+        // The click only ends the recording.
         if self.stop_recording() {
             return Event::Record(false);
         }
@@ -424,7 +424,7 @@ impl Settings {
         Event::Changed
     }
 
-    /// Klick, Leertaste oder Enter auf einer Zeile
+    /// Click, Space or Enter on a row
     fn activate(&mut self, id: Id, confirm: Option<Id>, c: &mut Config) -> Event {
         if !id.enabled(c) {
             return Event::None;
@@ -441,7 +441,7 @@ impl Settings {
             Id::Autostart => Event::Autostart(!self.autostart),
             Id::Hotkey | Id::Fallback => {
                 self.recording = Some(id);
-                self.note = Some(("Neues Kürzel drücken, Esc bricht ab.".into(), false));
+                self.note = Some(("Press the new shortcut, Esc cancels.".into(), false));
                 Event::Record(true)
             }
             Id::Accent => Event::PickColor,
@@ -510,7 +510,7 @@ impl Settings {
         Event::Redraw
     }
 
-    /// Gibt true zurück, wenn gerade aufgenommen wurde.
+    /// Returns true if a recording was in progress.
     pub fn stop_recording(&mut self) -> bool {
         let was = self.recording.take().is_some();
         if was {
@@ -519,7 +519,7 @@ impl Settings {
         was
     }
 
-    /// Aufgenommenes Kürzel eintragen. None: abgebrochen.
+    /// Enter the recorded shortcut. None: canceled.
     pub fn recorded(&mut self, key: Option<String>, c: &mut Config) -> Event {
         let id = self.recording.take();
         self.note = None;
@@ -533,7 +533,7 @@ impl Settings {
 
     pub fn draw(&mut self, g: &Graphics, c: &Config, sizes: &Sizes) {
         if unsafe { self.paint(g, c, sizes) }.is_err() {
-            // Grafikgerät verloren: einmal mit neuem Ziel wiederholen
+            // Graphics device lost: retry once with a new target
             self.target = None;
             let _ = unsafe { self.paint(g, c, sizes) };
         }
@@ -607,10 +607,10 @@ impl Settings {
         }
         let r = Self::preview();
         fill(r, 7.0, WHITE, if self.hot == Hot::Preview { 0.14 } else { 0.08 });
-        text("Übersicht ansehen", font, 13.0, false, r, center, WHITE, 0.95)?;
+        text("View overview", font, 13.0, false, r, center, WHITE, 0.95)?;
 
         text(PAGES[self.page].0, font, 22.0, true, Rect { x: SIDE + PAD, y: 22.0, w: 400.0, h: 40.0 }, left, WHITE, 1.0)?;
-        // `slider` und `toggle` geben veränderliche Verweise zurück, daher eine Kopie
+        // `slider` and `toggle` return mutable references, hence a copy
         let mut values = c.clone();
         for (i, &id) in self.rows().iter().enumerate() {
             let row = Self::row(i);
@@ -674,15 +674,15 @@ impl Settings {
             } else {
                 let recording = self.recording == Some(id);
                 let label = match id {
-                    _ if recording => "Kürzel drücken …".to_string(),
+                    _ if recording => "Press shortcut …".to_string(),
                     Id::Hotkey => key_label(&c.hotkey),
                     Id::Fallback => key_label(&c.fallback_hotkey),
-                    _ if self.confirm == Some(id) => "Wirklich zurücksetzen?".to_string(),
-                    Id::Sizes if sizes.count() == 0 => "Keine geändert".to_string(),
-                    Id::Sizes => format!("Zurücksetzen ({})", sizes.count()),
-                    Id::Defaults => "Zurücksetzen".to_string(),
-                    Id::File => "Öffnen".to_string(),
-                    _ => "Neu laden".to_string(),
+                    _ if self.confirm == Some(id) => "Really reset?".to_string(),
+                    Id::Sizes if sizes.count() == 0 => "None changed".to_string(),
+                    Id::Sizes => format!("Reset ({})", sizes.count()),
+                    Id::Defaults => "Reset".to_string(),
+                    Id::File => "Open".to_string(),
+                    _ => "Reload".to_string(),
                 };
                 fill(r, 7.0, WHITE, if self.hot == Hot::Row(i) { 0.13 } else { 0.08 });
                 if recording || self.confirm == Some(id) {
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn labels() {
-        assert_eq!(key_label("Ctrl+Shift+Space"), "Strg + Umschalt + Leertaste");
-        assert_eq!(key_label(""), "Keins");
+        assert_eq!(key_label("Ctrl+Shift+Space"), "Ctrl + Shift + Space");
+        assert_eq!(key_label(""), "None");
     }
 }

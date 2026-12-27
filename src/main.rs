@@ -1,12 +1,12 @@
 #![windows_subsystem = "windows"]
-//! win-overview: Fensterübersicht für Windows 11 nach dem Vorbild von KDE Plasma.
+//! win-overview: window overview for Windows 11, inspired by KDE Plasma.
 //!
-//! Aufruf ohne Argument startet das Programm oder öffnet die Übersicht der laufenden Instanz,
-//! `--settings` öffnet die Einstellungen, `--quit` beendet die laufende Instanz.
+//! Without an argument it starts the program or opens the overview of the running instance,
+//! `--settings` opens the settings, `--quit` ends the running instance.
 //!
-//! Hier steht der Wächter: ein kleiner Prozess ohne Grafik, der auf Tastenkürzel wartet. Die
-//! Oberfläche (`ui`) startet er bei Bedarf mit `--ui` als zweiten Prozess und beendet sie nach
-//! einer Pause wieder. Nur so gibt der Grafiktreiber seinen Speicher vollständig frei.
+//! This is the guard: a small process without graphics that waits for shortcuts. When needed it
+//! starts the UI (`ui`) as a second process with `--ui` and ends it again after a pause. Only
+//! this way does the graphics driver release all of its memory.
 
 mod config;
 mod hook;
@@ -37,12 +37,12 @@ use windows_enum::{pcwstr, wide};
 const WM_TRAY: u32 = WM_APP + 2;
 const RELEASE_TIMER: usize = 1;
 
-/// Der laufende Prozess der Oberfläche
+/// The running UI process
 struct Ui {
     process: Owned<HANDLE>,
-    /// None, solange sie noch startet
+    /// None while it is still starting
     window: Option<HWND>,
-    /// Nachrichten, die während des Starts anfielen
+    /// Messages that arrived during the start
     waiting: Vec<(u32, usize, isize)>,
 }
 
@@ -51,14 +51,14 @@ struct Guard {
     cfg: Config,
     tray: Tray,
     ui: Option<Ui>,
-    /// Gemerkte Fensterbilder, sie überdauern die Oberfläche
+    /// Remembered window pictures, they outlive the UI
     snapshots: HashMap<isize, Snapshot>,
 }
 
 thread_local! { static GUARD: RefCell<Option<Guard>> = const { RefCell::new(None) }; }
 
-/// None, wenn der Wächter gerade beschäftigt ist: Windows ruft die Fensterprozedur auch mitten
-/// aus eigenen API-Aufrufen heraus auf.
+/// None if the guard is busy: Windows also calls the window procedure from within our own
+/// API calls.
 fn with<R>(f: impl FnOnce(&mut Guard) -> R) -> Option<R> {
     GUARD.with(|g| g.try_borrow_mut().ok()?.as_mut().map(f))
 }
@@ -68,14 +68,14 @@ fn message_box(text: &str) {
     unsafe { MessageBoxW(None, pcwstr(&t), w!("win-overview"), MB_OK | MB_ICONWARNING) };
 }
 
-/// Startet dieses Programm als Oberfläche für den Wächter `main`.
+/// Starts this program as the UI for the guard `main`.
 fn spawn_ui(main: HWND) -> Result<Owned<HANDLE>> {
     let exe = std::env::current_exe().map_err(|_| windows::core::Error::from(E_FAIL))?;
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
     let mut line = wide(&format!("\"{}\" --ui {}", exe.display(), main.0 as isize));
     let start = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as u32,
-        // Sonst zeigt Windows beim Start kurz den Sanduhr-Zeiger.
+        // Otherwise Windows briefly shows the busy cursor at the start.
         dwFlags: STARTF_FORCEOFFFEEDBACK,
         ..Default::default()
     };
@@ -92,7 +92,7 @@ fn spawn_ui(main: HWND) -> Result<Owned<HANDLE>> {
 }
 
 impl Guard {
-    /// Vergisst eine abgestürzte Oberfläche.
+    /// Forgets a UI that has crashed.
     fn check(&mut self) {
         if self.ui.as_ref().is_some_and(|u| unsafe { WaitForSingleObject(*u.process, 0) } != WAIT_TIMEOUT) {
             self.ui = None;
@@ -120,7 +120,7 @@ impl Guard {
     fn command(&mut self, mut code: usize) {
         self.check();
         if self.ui.is_none() {
-            // War die Oberfläche eben noch offen und ist abgestürzt, öffnet Tab sie neu.
+            // If the UI was open just now and has crashed, Tab opens it again.
             if matches!(code, hook::CONFIRM | hook::CANCEL) {
                 return;
             }
@@ -131,7 +131,7 @@ impl Guard {
             return;
         }
         if code == 0 && !hook::is_open() {
-            // Schon jetzt, damit Tab und Loslassen auch während des Starts zählen
+            // Already now, so that Tab and the release count during the start too
             hook::set_open(true);
         }
         self.send(WM_TOGGLE, code, 0);
@@ -180,7 +180,7 @@ impl Guard {
         }
     }
 
-    /// Beendet die Oberfläche. Ein neuer Aufruf startet dann einfach die nächste.
+    /// Ends the UI. A new call then simply starts the next one.
     fn release(&mut self) {
         self.stop_timer();
         if let Some(Ui { window: Some(h), .. }) = self.ui.take() {
@@ -210,7 +210,7 @@ fn on_menu(hwnd: HWND) {
         }
         Some(MenuItem::Autostart) => {
             if let Err(e) = tray::set_autostart(!tray::autostart()) {
-                message_box(&format!("Autostart ließ sich nicht ändern: {e}"));
+                message_box(&format!("Could not change the autostart: {e}"));
             }
         }
         Some(MenuItem::Quit) => unsafe {
@@ -249,7 +249,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 Ok(())
             });
             if let Some(Err(e)) = error {
-                message_box(&format!("Die Konfiguration ist fehlerhaft, die bisherige gilt weiter.\n\n{e}"));
+                message_box(&format!("The configuration contains an error, the previous one stays in effect.\n\n{e}"));
             }
         }
         WM_COPYDATA => {
@@ -290,7 +290,7 @@ fn main() -> Result<()> {
     let quit = args.iter().any(|a| a == "--quit");
     let settings = args.iter().any(|a| a == "--settings");
     unsafe {
-        // Läuft die andere Instanz mit Adminrechten, ist schon der Zugriff verboten.
+        // If the other instance runs as administrator, even opening the mutex is denied.
         let mutex = CreateMutexW(None, false, w!("Local\\win-overview"));
         if mutex.is_err() || GetLastError() == ERROR_ALREADY_EXISTS || quit {
             if let Ok(h) = FindWindowW(CLASS, None) {
@@ -305,8 +305,8 @@ fn main() -> Result<()> {
             WS_EX_TOOLWINDOW, CLASS, w!("win-overview"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None,
         )?;
 
-        // Mit Adminrechten nähme das Fenster sonst keine Nachrichten normaler Programme an.
-        // Öffnen und Beenden sind harmlos und sollen von überall gehen.
+        // As administrator the window would otherwise not accept messages from normal programs.
+        // Opening and quitting are harmless and should work from anywhere.
         for m in [WM_TOGGLE, WM_CLOSE, WM_SETTINGS] {
             let _ = ChangeWindowMessageFilterEx(main, m, MSGFLT_ALLOW, None);
         }
@@ -317,14 +317,14 @@ fn main() -> Result<()> {
             if let Ok(keys) = Config::default().hotkeys() {
                 hook::set_hotkeys(keys);
             }
-            message_box(&format!("Die Konfiguration ist fehlerhaft, es gelten die Standardwerte.\n\n{e}"));
+            message_box(&format!("The configuration contains an error, the defaults are used.\n\n{e}"));
         }
         let hook = hook::Hook::install(main, WM_TOGGLE)?;
         with(|g| {
             if settings {
                 g.settings();
             } else if g.cfg.release_after <= 0.0 {
-                // Soll sie ohnehin geladen bleiben, dann gleich, damit schon das erste Öffnen schnell ist.
+                // If it is to stay loaded anyway, load it now so that even the first opening is fast.
                 g.start();
             }
         });
@@ -335,7 +335,7 @@ fn main() -> Result<()> {
             DispatchMessageW(&m);
         }
         drop(hook);
-        // Beendet auch die Oberfläche und entfernt das Tray-Symbol.
+        // Also ends the UI and removes the tray icon.
         if let Some(mut g) = GUARD.with(|g| g.borrow_mut().take()) {
             g.release();
         }
