@@ -36,6 +36,18 @@ fn header(cfg: &Config) -> f32 {
     if cfg.titles { cfg.title_size + 23.0 } else { 0.0 }
 }
 
+/// Knopf zum Schließen, rechts in der Titelzeile. Über der Vorschau ginge es nicht, die malt
+/// Windows über alles andere.
+fn close_button(c: &Cell, head: f32, scale: f32) -> Rect {
+    let d = (26.0 * scale).min(head);
+    Rect { x: c.thumb.x + c.thumb.w - d, y: c.cell.y + (head - d) / 2.0, w: d, h: d }
+}
+
+/// Bittet ein Fenster, sich zu schließen. Fragt das Programm nach ("Speichern?"), bleibt es offen.
+fn close_window(h: HWND) {
+    let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+}
+
 /// Was die Anwendung nach einer Eingabe tun soll
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -343,6 +355,10 @@ pub struct Overlay {
     /// Die Tastatur bestimmt, welche Kachel gewachsen ist, sonst die Maus.
     show_selected: bool,
     pressed: Option<usize>,
+    /// Der Zeiger liegt auf dem X der Kachel unter ihm.
+    over_close: bool,
+    /// Gedrückt wurde auf dem X.
+    pressed_close: bool,
     /// Fenster unter dem Zeiger, seine Kachel wächst
     hover: Option<HWND>,
     /// Fortschritt der Animation: beim Öffnen von 0 bis 1, beim Schließen zurück
@@ -441,6 +457,8 @@ impl Overlay {
                 selected: None,
                 show_selected: false,
                 pressed: None,
+                over_close: false,
+                pressed_close: false,
                 hover: None,
                 opened: if cfg.open_time > 0.0 { 0.0 } else { 1.0 },
                 closing: false,
@@ -630,7 +648,12 @@ impl Overlay {
         self.tiles = kept;
         if changed {
             let find = |h: Option<HWND>| h.and_then(|h| self.tiles.iter().position(|t| t.win.hwnd == h));
+            let before = self.selected;
             [self.selected, self.pressed] = marks.map(find);
+            // Das gewählte Fenster ist zu: weiter mit dem, das nachgerückt ist
+            if self.show_selected && self.selected.is_none() && !self.tiles.is_empty() {
+                self.selected = before.map(|i| i.min(self.tiles.len() - 1));
+            }
             self.arrange();
         }
         changed
@@ -673,6 +696,15 @@ impl Overlay {
             VK_ESCAPE => return Action::Cancel,
             VK_RETURN => return self.activate_selected(),
             VK_TAB => return self.next(unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0),
+            VK_DELETE => {
+                let hovered = self.tiles.iter().position(|t| Some(t.win.hwnd) == self.hover);
+                match if self.show_selected { self.selected } else { hovered } {
+                    Some(i) => close_window(self.tiles[i].win.hwnd),
+                    // Nichts ist hervorgehoben: erst zeigen, welches Fenster gemeint ist
+                    None => self.show_selected = true,
+                }
+                return Action::None;
+            }
             VK_LEFT => Dir::Left,
             VK_RIGHT => Dir::Right,
             VK_UP => Dir::Up,
@@ -710,7 +742,7 @@ impl Overlay {
         }
         (self.selected, self.pressed) = (None, None);
         self.show_selected = !self.search.is_empty();
-        self.hover = None;
+        (self.hover, self.over_close) = (None, false);
         self.arrange();
     }
 
@@ -719,6 +751,22 @@ impl Overlay {
             let s = &self.surfaces[t.surface];
             s.hwnd == h && s.drawn(t, &self.cfg).is_some_and(|c| c.cell.contains(x, y))
         })
+    }
+
+    /// Zeigt diese Kachel gerade das X?
+    fn shows_close(&self, t: &Tile) -> bool {
+        self.cfg.titles && !self.closing && !self.show_selected && self.hover == Some(t.win.hwnd)
+    }
+
+    /// Liegt der Punkt auf dem sichtbaren X der Kachel?
+    fn on_close(&self, tile: Option<usize>, x: f32, y: f32) -> bool {
+        let Some(t) = tile.map(|i| &self.tiles[i]).filter(|t| self.shows_close(t)) else { return false };
+        let s = &self.surfaces[t.surface];
+        let (Some(rest), Some(now)) = (t.cell, s.drawn(t, &self.cfg)) else { return false };
+        // Zurückrechnen auf die Ruhegröße, in der gezeichnet wird
+        let k = now.cell.w / rest.cell.w.max(1.0);
+        let (x, y) = (rest.cell.x + (x - now.cell.x) / k, rest.cell.y + (y - now.cell.y) / k);
+        close_button(&rest, header(&self.cfg) * s.scale, s.scale).contains(x, y)
     }
 
     /// Merkt sich die Kachel unter dem Zeiger und beendet die Größenanzeige nach dem Mausrad.
@@ -739,13 +787,17 @@ impl Overlay {
         }
         self.cursor = p;
         let tile = self.hit(h, x, y);
+        let before = (self.hover, self.over_close, self.show_selected);
         self.hover = tile.map(|i| self.tiles[i].win.hwnd);
         // Die gewachsene Kachel ist immer auch die, die Enter öffnet.
         if self.cfg.grow && tile.is_some() {
             self.selected = tile;
             self.show_selected = false;
         }
-        self.zooming.take().is_some()
+        // Ohne Vergrößern zählt trotzdem die Maus, sobald sie auf einer Kachel liegt.
+        self.show_selected &= tile.is_none();
+        self.over_close = self.on_close(tile, x, y);
+        self.zooming.take().is_some() | (before != (self.hover, self.over_close, self.show_selected))
     }
 
     /// Wie weit die Kacheln auf dem Weg vom Desktop zur Übersicht sind, 0 bis 1
@@ -843,6 +895,7 @@ impl Overlay {
 
     pub fn press(&mut self, h: HWND, x: f32, y: f32) {
         self.pressed = self.hit(h, x, y);
+        self.pressed_close = self.on_close(self.pressed, x, y);
     }
 
     pub fn release(&mut self, h: HWND, x: f32, y: f32, middle: bool) -> Action {
@@ -851,13 +904,12 @@ impl Overlay {
             return Action::None;
         }
         match tile {
-            Some(i) if middle => {
-                // Bei Rückfragen des Programms ("Speichern?") bleibt das Fenster offen.
-                unsafe {
-                    let _ = PostMessageW(Some(self.tiles[i].win.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-                }
+            Some(i) if middle || (self.pressed_close && self.on_close(tile, x, y)) => {
+                close_window(self.tiles[i].win.hwnd);
                 Action::None
             }
+            // Auf dem X gedrückt und daneben losgelassen: doch nicht schließen
+            Some(_) if self.pressed_close => Action::None,
             Some(i) => Action::Activate(self.tiles[i].win.hwnd),
             None if middle => Action::None,
             None => Action::Cancel,
@@ -959,7 +1011,19 @@ impl Overlay {
                 let x = cell.x + (cell.w - size - pad - m.width.min(room)) / 2.0;
                 put_icon(Rect { x, y: cell.y + (head - size) / 2.0, w: size, h: size }, fade);
                 let at = Vector2 { X: x + size + pad, Y: cell.y };
+                let button = (self.cfg.titles && !self.closing && !self.show_selected && self.hover == Some(t.win.hwnd))
+                    .then(|| close_button(&Cell { cell, thumb }, head, s));
+                if let Some(b) = button.filter(|b| at.X + m.width.min(room) > b.x - pad) {
+                    title.SetMaxWidth((b.x - pad - at.X).max(0.0))?;
+                }
                 rt.DrawTextLayout(at, &title, paint(WHITE, 0.95 * fade), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                if let Some(b) = button {
+                    let back = if self.over_close { paint(0xC42B1C, fade) } else { paint(WHITE, 0.14 * fade) };
+                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: d2d(b), radiusX: b.w / 2.0, radiusY: b.h / 2.0 }, back);
+                    let x = g.layout("\u{E8BB}", symbols, b.w * 0.4, false, b.w, b.h)?;
+                    x.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                    rt.DrawTextLayout(Vector2 { X: b.x, Y: b.y }, &x, paint(WHITE, fade), D2D1_DRAW_TEXT_OPTIONS_NONE);
+                }
             }
 
             if t.thumb.is_none() {
@@ -1010,6 +1074,16 @@ impl Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_button_in_title_row() {
+        let c = Cell { cell: Rect { x: 100.0, y: 50.0, w: 400.0, h: 300.0 }, thumb: Rect { x: 120.0, y: 104.0, w: 360.0, h: 246.0 } };
+        let b = close_button(&c, 54.0, 1.5);
+        assert_eq!((b.x + b.w, b.w, b.h), (480.0, 39.0, 39.0));
+        assert!(b.y >= 50.0 && b.y + b.h <= 104.0);
+        // Bei kleiner Schrift passt er sich der Zeile an.
+        assert_eq!(close_button(&c, 20.0, 1.5).h, 20.0);
+    }
 
     #[test]
     fn placeholders() {

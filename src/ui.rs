@@ -19,6 +19,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentThread, OpenProcess, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::snapshot::{self, Snapshot};
 use crate::windows_enum::{Icon, IconLoader};
@@ -521,6 +522,13 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         });
     };
     match msg {
+        // Mit gehaltenem Alt kommt Entf als WM_SYSKEYDOWN. Beim Gedrückthalten (Bit 30) soll sich
+        // nicht ein Fenster nach dem anderen schließen.
+        WM_KEYDOWN | WM_SYSKEYDOWN if wp.0 == VK_DELETE.0 as usize => {
+            if lp.0 & (1 << 30) == 0 {
+                overlay(&mut |o| o.key(VK_DELETE.0));
+            }
+        }
         WM_KEYDOWN => overlay(&mut |o| o.key(wp.0 as u16)),
         WM_CHAR => {
             if let Some(c) = char::from_u32(wp.0 as u32) {
